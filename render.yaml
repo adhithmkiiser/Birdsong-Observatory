@@ -14,8 +14,12 @@ services:
       - key: NODE_VERSION
         value: 20.11.0
       - key: NEXT_PUBLIC_SUPABASE_URL
-        value: https://ktihcjfxxxazohimtiav.supabase.co
+        value: https://140.245.237.11.sslip.io
       - key: NEXT_PUBLIC_SUPABASE_ANON_KEY
-        sync: false
+        value: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiZGFzaGJvYXJkX3JvIiwiaXNzIjoiYmlyZHNvbmctYXV0aCIsImlhdCI6MTc5NTc0OTg4NywiZXhwIjoyMTExMTA5ODg3fQ.jrwG3-FnlvzFTAddY_a86LnbGDnAl7QFv9y77hQFgoU
       - key: SUPABASE_SERVICE_ROLE_KEY
+        value: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYmlyZHNvbmdfc2VydmljZSIsImlzcyI6ImJpcmRzb25nLWF1dGgiLCJpYXQiOjE3OTU3NTkxOTksImV4cCI6MTk1MzQzOTE5OX0.thhqJc6yWQi5ZfvGu4WoJDzyUrFRjR8fiMHq823QyaE
+      - key: RESEND_API_KEY
         sync: false
+      - key: FROM_EMAIL
+        value: BirdSong Observatory <noreply@contact.birdsongobservatory.in>
