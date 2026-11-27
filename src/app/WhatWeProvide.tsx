@@ -94,7 +94,7 @@ export default function WhatWeProvide() {
   const stageIcons = [Compass, Radio, Cpu, BarChart3, FileText];
 
   return (
-    <section id="method" className="w-full bg-[#fbfcfb] py-16 sm:py-20 border-b border-[#e2e8f0]">
+    <section id="method" className="methodology-pipeline w-full bg-[#fbfcfb] py-16 sm:py-20 border-b border-[#e2e8f0]">
       <div className="w-full max-w-7xl 2xl:max-w-[1700px] mx-auto px-4 sm:px-8 lg:px-12 xl:px-16 space-y-8">
 
         {/* Section Heading - Academic & Understated */}
