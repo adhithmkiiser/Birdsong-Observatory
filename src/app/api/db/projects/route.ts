@@ -1,55 +1,74 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { authGuard, escapePostgrestValue, canUserManageProject } from '@/lib/authGuard';
+import { authGuard, canUserManageProject } from '@/lib/authGuard';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 
-const PRIVATE_MARKER = '<!--PRIVATE-->';
-
-function stripPrivateMarker(desc?: string | null): string {
-  return String(desc || '').replace(/^<!--PRIVATE-->\s*/, '');
-}
-
-function hasPrivateMarker(desc?: string | null): boolean {
-  return String(desc || '').startsWith(PRIVATE_MARKER);
+// GET: List projects
+export async function GET(req: NextRequest) {
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('projects')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    return NextResponse.json({ projects: data || [] });
+  } catch (error: any) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
 }
 
 // POST: Create a new project (Admin only)
 export async function POST(req: NextRequest) {
   const { user, error: authError } = await authGuard(req, ['Admin']);
-  if (authError) return NextResponse.json({ error: authError }, { status: 401 });
+  if (authError || !user) return NextResponse.json({ error: authError || 'Unauthorized' }, { status: 401 });
 
   try {
     const body = await req.json();
+    const id = String(body.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
+    if (!id) return NextResponse.json({ error: 'Valid project ID is required' }, { status: 400 });
+
     const isPublic = body.public_visible !== false;
-    const cleanDesc = stripPrivateMarker(body.description);
+    const projectType = body.project_type || 'PAM'; // 'PAM' | 'Lantana' | 'Live'
+    const projectCategory = body.project_category || (projectType === 'Lantana' ? 'restoration' : 'long-term observatory');
+    const defaultConf = body.default_confidence !== undefined ? Number(body.default_confidence) : (projectType === 'Lantana' ? 0.7 : 0.5);
 
-    // Save description with private marker so visibility works on all databases
-    const safeBody = { ...body };
-    delete safeBody.public_visible;
-    safeBody.description = isPublic ? cleanDesc : `${PRIVATE_MARKER}${cleanDesc}`;
+    const projectPayload: any = {
+      id,
+      name: body.name || body.title || id,
+      title: body.title || body.name || id,
+      project_type: projectType,
+      project_category: projectCategory,
+      description: body.description || null,
+      organization: body.organization || 'IISER Tirupati Bird Lab',
+      manager_ids: Array.isArray(body.manager_ids) ? body.manager_ids : (body.manager_id ? [body.manager_id] : []),
+      manager_id: body.manager_id || null,
+      manager_name: body.manager_name || null,
+      image_url: body.image_url || null,
+      public_visible: isPublic,
+      has_shapefile: Boolean(body.has_shapefile || body.shapefile_url),
+      shapefile_url: body.shapefile_url || null,
+      default_confidence: defaultConf,
+      status: 'active',
+      created_by: user.id
+    };
 
-    const { data, error } = await supabaseAdmin.from('projects').insert([safeBody]).select().single();
+    const { data, error } = await supabaseAdmin
+      .from('projects')
+      .insert([projectPayload])
+      .select()
+      .single();
+
     if (error) throw error;
 
-    // Also attempt to set public_visible column if the DB schema has it
-    if (body.public_visible !== undefined && data?.id) {
-      try {
-        await supabaseAdmin.from('projects').update({ public_visible: isPublic }).eq('id', data.id);
-      } catch {}
-    }
-
-    return NextResponse.json({
-      ...data,
-      description: cleanDesc,
-      public_visible: isPublic
-    });
+    return NextResponse.json(data);
   } catch (error: any) {
+    console.error('[projects/POST] Error:', error);
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
 }
 
 // PUT: Update an existing project
 export async function PUT(req: NextRequest) {
-  const { user, error: authError } = await authGuard(req, ['Admin', 'Project Manager', 'Site Manager']);
+  const { user, error: authError } = await authGuard(req, ['Admin', 'Project Manager']);
   if (authError || !user) return NextResponse.json({ error: authError || 'Unauthorized' }, { status: 401 });
 
   try {
@@ -57,112 +76,92 @@ export async function PUT(req: NextRequest) {
     const { id, ...updateData } = body;
     if (!id) return NextResponse.json({ error: 'Project ID is required' }, { status: 400 });
 
-    const safeId = escapePostgrestValue(String(id).trim());
-
-    // Non-admins can only edit projects they are explicitly assigned to
+    // Non-admins can only edit projects they are assigned to
     if (user.role !== 'Admin' && !canUserManageProject(user, id)) {
       return NextResponse.json({ error: 'Unauthorized to edit this project' }, { status: 403 });
     }
 
-    // Fetch existing row by id or name so we can preserve or update its visibility marker cleanly
-    const { data: existingProj } = await supabaseAdmin
-      .from('projects')
-      .select('id, name, description')
-      .or(`id.eq."${safeId}",name.eq."${safeId}",id.ilike."${safeId}"`)
-      .maybeSingle();
-
-    const currentlyPrivate = hasPrivateMarker(existingProj?.description);
-    const targetPrivate =
-      updateData.public_visible !== undefined
-        ? updateData.public_visible === false
-        : currentlyPrivate;
-
-    const rawDesc =
-      updateData.description !== undefined
-        ? updateData.description
-        : existingProj?.description || '';
-    const cleanDesc = stripPrivateMarker(rawDesc);
-
-    // Build update payload without public_visible to guarantee zero PostgREST schema errors
-    const safeUpdate = { ...updateData };
-    delete safeUpdate.public_visible;
-    safeUpdate.description = targetPrivate ? `${PRIVATE_MARKER}${cleanDesc}` : cleanDesc;
-
-    const targetId = existingProj?.id || id;
-    const safeTargetId = escapePostgrestValue(String(targetId).trim());
+    const payload: any = { ...updateData };
+    if (payload.title && !payload.name) payload.name = payload.title;
 
     const { data, error } = await supabaseAdmin
       .from('projects')
-      .update(safeUpdate)
-      .or(`id.eq."${safeTargetId}",name.eq."${safeTargetId}"`)
+      .update(payload)
+      .eq('id', id)
       .select()
       .maybeSingle();
 
     if (error) throw error;
-
-    // Also attempt updating public_visible column if the database table has it
-    if (updateData.public_visible !== undefined) {
-      try {
-        await supabaseAdmin
-          .from('projects')
-          .update({ public_visible: !targetPrivate })
-          .or(`id.eq."${safeTargetId}",name.eq."${safeTargetId}"`);
-      } catch {}
-    }
-
-    return NextResponse.json({
-      ...(data || {}),
-      id: targetId,
-      description: cleanDesc,
-      public_visible: !targetPrivate
-    });
+    return NextResponse.json(data);
   } catch (error: any) {
+    console.error('[projects/PUT] Error:', error);
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
 }
 
-// DELETE: Delete a project (with cascading deletes)
+// DELETE: Delete a project (Soft-delete to recycle bin for Admin, Request approval for Project Manager)
 export async function DELETE(req: NextRequest) {
-  const { user, error: authError } = await authGuard(req, ['Admin']);
-  if (authError) return NextResponse.json({ error: authError }, { status: 401 });
+  const { user, error: authError } = await authGuard(req, ['Admin', 'Project Manager']);
+  if (authError || !user) return NextResponse.json({ error: authError || 'Unauthorized' }, { status: 401 });
 
   try {
     const url = new URL(req.url);
     const id = url.searchParams.get('id');
-    
+    const reasonParam = url.searchParams.get('reason');
+
     if (!id) return NextResponse.json({ error: 'Project ID is required' }, { status: 400 });
 
-    // Fetch the project to know if it's Lantana or PAM
-    const { data: project } = await supabaseAdmin.from('projects').select('name, project_type').eq('id', id).single();
+    const { data: project } = await supabaseAdmin.from('projects').select('*').eq('id', id).maybeSingle();
     if (!project) return NextResponse.json({ error: 'Project not found' }, { status: 404 });
 
-    const isLantana = project.project_type === 'Lantana';
-    const projName = project.name;
-    const safeId = escapePostgrestValue(id);
-    const safeProjName = escapePostgrestValue(projName || id);
-
-    // 1. Delete associated sites
-    const sitesTable = isLantana ? 'lantana_sites' : 'sites';
-    if (isLantana) {
-      await supabaseAdmin.from(sitesTable).delete().or(`project_id.eq."${safeId}",id.like."${safeId}_%"`);
-    } else {
-      await supabaseAdmin.from(sitesTable).delete().eq('project_id', id);
+    if (user.role === 'Project Manager' && !canUserManageProject(user, id)) {
+      return NextResponse.json({ error: 'Unauthorized to delete this project' }, { status: 403 });
     }
 
-    // 2. Delete associated detections
-    const detectionsTable = isLantana ? 'lantana_detections' : 'pam_detections';
-    if (isLantana) {
-      await supabaseAdmin.from(detectionsTable).delete().or(`project_id.eq."${safeId}",project_name.eq."${safeProjName}"`);
-    } else {
-      await supabaseAdmin.from(detectionsTable).delete().or(`project_name.eq."${safeId}",project_name.eq."${safeProjName}"`);
+    const userName = user.name || user.full_name || 'Authorized User';
+    const projectTitle = project.title || project.name || id;
+    const reason = reasonParam || 'Deleted from observatory console';
+
+    // If User is Project Manager -> Submit deletion request for Admin approval
+    if (user.role !== 'Admin') {
+      const { data: notifId, error: reqErr } = await supabaseAdmin.rpc('request_delete', {
+        p_entity_type: 'project',
+        p_entity_id: id,
+        p_project: id,
+        p_title: `Delete Project: ${projectTitle}`,
+        p_user: user.id,
+        p_user_name: userName,
+        p_reason: reason
+      });
+
+      if (reqErr) throw reqErr;
+
+      return NextResponse.json({
+        success: true,
+        pendingApproval: true,
+        notificationId: notifId,
+        message: `Deletion request for project "${projectTitle}" has been submitted for Admin approval.`
+      });
     }
 
-    // 3. Delete the project itself
-    const { error } = await supabaseAdmin.from('projects').delete().eq('id', id);
-    if (error) throw error;
-    
-    return NextResponse.json({ success: true });
+    // If User is Admin -> Execute soft delete to recycle bin (30-day retention)
+    const { data: binResult, error: delErr } = await supabaseAdmin.rpc('soft_delete_project', {
+      p_id: id,
+      p_user: user.id,
+      p_user_name: userName,
+      p_reason: reason
+    });
+
+    if (delErr) throw delErr;
+
+    return NextResponse.json({
+      success: true,
+      pendingApproval: false,
+      bin_id: binResult?.bin_id,
+      message: `Project "${projectTitle}" moved to Recycle Bin (retained for 30 days).`
+    });
   } catch (error: any) {
+    console.error('[projects/DELETE] Error:', error);
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
 }

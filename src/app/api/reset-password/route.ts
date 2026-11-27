@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { isSafeEmailLookup } from '@/lib/authGuard';
+import { hashPassword, verifyPassword } from '@/lib/passwordUtils';
 
 // Rate limiter for OTP password resets (max 3 requests per 10 minutes per email/IP)
 const resetRateLimits = new Map<string, { count: number; resetAt: number }>();
@@ -54,6 +55,7 @@ export async function POST(req: NextRequest) {
     const targetUser = users[0];
     const userName = name || targetUser.full_name || 'User';
 
+    // Store OTP in password_hash with OTP flags
     const { error: updateError } = await supabaseAdmin
       .from('users')
       .update({
@@ -69,7 +71,7 @@ export async function POST(req: NextRequest) {
 
     // 2. Send the OTP email using Resend
     const apiKey = process.env.RESEND_API_KEY;
-    const fromEmail = process.env.FROM_EMAIL || 'BirdSong Observatory <noreply@onboarding.resend.dev>';
+    const fromEmail = process.env.FROM_EMAIL || 'BirdSong Observatory <noreply@contact.birdsongobservatory.in>';
 
     if (!apiKey) {
       return NextResponse.json(
@@ -85,10 +87,10 @@ Website link: https://birdsong-observatory.onrender.com/
 
 Your Temporary One-Time Password (OTP) is: ${generatedOTP}
 
-Please log in using your email (${targetUser.email}) and this temporary password. Upon initial login, you will be required to set your new permanent password.
+Please log in using your email (${targetUser.email}) and this temporary password. Upon login, you will be prompted to set your new permanent password.
 
 Best regards,
-IISER Tirupati Bioacoustics Research Team
+Bird Ecology Lab, IISER Tirupati
 BirdSong Observatory System`;
 
     const res = await fetch('https://api.resend.com/emails', {
@@ -122,7 +124,7 @@ BirdSong Observatory System`;
   }
 }
 
-// PUT: Set permanent password after initial login with temporary password / OTP
+// PUT: Set permanent password after login with temporary password / OTP
 export async function PUT(req: NextRequest) {
   try {
     const { email, currentPassword, newPassword } = await req.json();
@@ -152,22 +154,20 @@ export async function PUT(req: NextRequest) {
 
     const targetUser = users[0];
 
-    // Strictly verify currentPassword / OTP matches in constant time
-    const expectedPass = String(targetUser.password_hash || '');
-    const suppliedPass = String(currentPassword);
-    const bufA = Buffer.from(suppliedPass);
-    const bufB = Buffer.from(expectedPass);
-    const isMatch = bufA.length > 0 && bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+    // Verify current credentials
+    const { matches } = verifyPassword(String(currentPassword), String(targetUser.password_hash || ''));
 
-    if (!isMatch) {
+    if (!matches) {
       return NextResponse.json({ error: 'Current credentials could not be verified.' }, { status: 401 });
     }
 
-    // 2. Update permanent password and clear temporary/OTP flags
+    // 2. Hash new permanent password with modern scrypt derivation and clear OTP flags
+    const secureHashedPassword = hashPassword(String(newPassword));
+
     const { error: updateError } = await supabaseAdmin
       .from('users')
       .update({
-        password_hash: newPassword,
+        password_hash: secureHashedPassword,
         is_one_time_password: false,
         must_change_password: false,
         last_login: new Date().toISOString()

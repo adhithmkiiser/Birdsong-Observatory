@@ -42,7 +42,11 @@ export async function apiFetch(url: string, options: RequestInit = {}, user?: (U
 
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.error || errorData.message || `HTTP Error ${res.status}`);
+    let msg = errorData.error || errorData.message;
+    if (typeof msg === 'object' && msg !== null) {
+      msg = msg.message || msg.error || JSON.stringify(msg);
+    }
+    throw new Error(msg || `HTTP Error ${res.status}`);
   }
 
   return res.json();

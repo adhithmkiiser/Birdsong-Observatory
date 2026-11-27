@@ -28,6 +28,7 @@ import { supabase } from '@/lib/supabase';
 import { apiFetch } from '@/lib/apiClient';
 import DashboardLoader from '@/components/ui/DashboardLoader';
 import { useDashboardStore } from '@/lib/store/useDashboardStore';
+import { getProjectTypeStyle, formatProjectTypeLabel } from '@/lib/projectCategory';
 import CommonSpeciesHourMatrix from '@/components/charts/CommonSpeciesHourMatrix';
 import InfoTooltip from '@/components/ui/InfoTooltip';
 import { ReportGeneratorModal } from '@/components/reports/ReportGeneratorModal';
@@ -1100,10 +1101,34 @@ export default function CommonDashboardView({
           {/* Filter Controls Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="flex flex-col gap-1">
-              <label className="filter-label">Monitoring Project</label>
+              <div className="flex items-center gap-2 whitespace-nowrap min-w-0">
+                <label className="filter-label !mb-0 shrink-0 whitespace-nowrap">Monitoring Project</label>
+                {(() => {
+                  const currP = projectsList.find((p: any) => p.id === selectedProjectId);
+                  if (!currP) return null;
+                  const cat = currP.project_category || (currP.project_type === 'Lantana' ? 'restoration' : 'long-term observatory');
+                  const style = getProjectTypeStyle(cat);
+                  return (
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border whitespace-nowrap shrink-0 inline-flex items-center leading-none ${style.className}`}
+                      style={{
+                        backgroundColor: style.bgHex,
+                        color: style.textHex,
+                        borderColor: style.borderHex,
+                      }}
+                    >
+                      {formatProjectTypeLabel(cat)}
+                    </span>
+                  );
+                })()}
+              </div>
               <select className="select-input" value={selectedProjectId} onChange={e => setProject(e.target.value)}>
                 <option value="ALL_PROJECTS">All PAM Projects</option>
-                {projectsList.map((p: any) => <option key={p.id} value={p.id}>{p.name || p.title}</option>)}
+                {projectsList.map((p: any) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name || p.title}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -1519,8 +1544,8 @@ export default function CommonDashboardView({
         const isProjectScope = purgeScope === 'project' || selectedStationId === 'ALL_SITES';
 
         return (
-          <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
-            <div className="bg-white border border-slate-200 rounded-3xl shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden text-xs">
+          <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-in fade-in duration-200">
+            <div className="bg-white border border-slate-200 rounded-3xl shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden text-xs my-auto">
               
               {/* Modal Header */}
               <div className="p-6 bg-gradient-to-r from-rose-950 via-slate-900 to-rose-900 text-white relative shrink-0">

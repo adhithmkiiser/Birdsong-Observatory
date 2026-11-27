@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Eye, 
   EyeOff, 
@@ -24,7 +24,9 @@ import {
   AlertCircle,
   Sparkles,
   Sliders,
-  Activity
+  Activity,
+  PanelLeftOpen,
+  PanelLeftClose
 } from 'lucide-react';
 import { useRole } from '@/components/layout/RoleContext';
 import { supabase } from '@/lib/supabase';
@@ -90,6 +92,26 @@ export default function PublicVisibilityAdminPage() {
   const [projectsList, setProjectsList] = useState<any[]>([]);
   const [sitesList, setSitesList] = useState<any[]>([]);
   const [saveToast, setSaveToast] = useState(false);
+  const [isNavHovered, setIsNavHovered] = useState(false);
+  const [isNavPinned, setIsNavPinned] = useState(false);
+  const navHoverTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  const handleNavMouseEnter = () => {
+    if (navHoverTimeoutRef.current) {
+      clearTimeout(navHoverTimeoutRef.current);
+      navHoverTimeoutRef.current = null;
+    }
+    setIsNavHovered(true);
+  };
+
+  const handleNavMouseLeave = () => {
+    if (navHoverTimeoutRef.current) {
+      clearTimeout(navHoverTimeoutRef.current);
+    }
+    navHoverTimeoutRef.current = setTimeout(() => {
+      setIsNavHovered(false);
+    }, 120);
+  };
 
   // Load projects and sites from DB
   useEffect(() => {
@@ -161,6 +183,22 @@ export default function PublicVisibilityAdminPage() {
     return sitesList.filter((s: any) => s.project_id === selectedProjectId);
   }, [sitesList, selectedProjectId, availableProjects]);
 
+  // Unique survey site groups (deduplicated by site name to prevent repetitive entries)
+  const uniqueSites = useMemo(() => {
+    const siteMap = new Map<string, { siteName: string; count: number }>();
+    availableSites.forEach((s: any) => {
+      const name = String(s.name || s.site_name || '').trim();
+      if (!name) return;
+      if (!siteMap.has(name)) {
+        siteMap.set(name, { siteName: name, count: 1 });
+      } else {
+        const item = siteMap.get(name)!;
+        item.count += 1;
+      }
+    });
+    return Array.from(siteMap.values()).sort((a, b) => a.siteName.localeCompare(b.siteName));
+  }, [availableSites]);
+
   // Reset project selection when dashboard type changes
   useEffect(() => {
     setSelectedProjectId('ALL');
@@ -219,114 +257,168 @@ export default function PublicVisibilityAdminPage() {
     );
   }
 
-  return (
-    <div className="space-y-6 pb-16 font-sans">
-      {/* Central Admin Console Nav Tabs */}
-      <AdminNavTabs />
+  const dashboardTypeItems = useMemo(() => [
+    ...(canManageCommonType ? [{
+      id: 'commonPam' as DashboardType,
+      label: 'Common PAM Dashboard',
+      subtitle: 'Standard bioacoustic transects',
+      icon: Database,
+    }] : []),
+    ...(canManageLantanaType ? [{
+      id: 'lantanaPam' as DashboardType,
+      label: 'Lantana PAM Dashboard',
+      subtitle: 'Restoration & indicator metrics',
+      icon: Leaf,
+    }] : []),
+    ...(canManageLiveType ? [{
+      id: 'liveRecorder' as DashboardType,
+      label: 'Live Recorder Dashboard',
+      subtitle: 'Realtime streaming field nodes',
+      icon: Radio,
+    }] : []),
+  ], [canManageCommonType, canManageLantanaType, canManageLiveType]);
 
-      {/* Header Banner */}
-      <div className="p-6 md:p-8 rounded-2xl bg-white border border-[#dde1dc] flex flex-col md:flex-row md:items-center justify-between gap-6 shadow-xs">
-        <div className="space-y-2">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#f0f7f3] border border-[#dde1dc] text-[#1f4d3a] font-mono font-bold text-xs">
-            <Globe className="w-3.5 h-3.5" />
+  return (
+    <div className="space-y-5 pb-16 font-sans">
+      {/* Header Banner - Compact & Clean */}
+      <div className="px-5 py-4 rounded-xl bg-white border border-[#dde1dc] flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-2xs">
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#f0f7f3] border border-[#dde1dc] text-[#1f4d3a] font-mono font-bold text-[10px]">
+            <Globe className="w-3 h-3" />
             <span>PUBLIC ACCESS GOVERNANCE</span>
           </div>
-          <h1 className="text-2xl md:text-3xl font-serif font-bold tracking-tight text-[#1a1f1c]">
+          <h1 className="text-lg md:text-xl font-serif font-bold tracking-tight text-[#1a1f1c]">
             Public Visibility &amp; Permissions Console
           </h1>
-          <p className="text-[#5a635d] text-xs sm:text-sm max-w-2xl leading-relaxed">
-            Choose what public visitors and guests are allowed to see. Select the dashboard type, project, and site to customize individual dashboard menu visibility and privacy switches.
+          <p className="text-[#5a635d] text-xs max-w-3xl leading-relaxed">
+            Choose what public visitors and guests are allowed to see across all project and site dashboards.
           </p>
         </div>
 
         {saveToast && (
-          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2 animate-in fade-in shrink-0">
+          <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2 animate-in fade-in shrink-0">
             <Check className="w-4 h-4 text-emerald-600" />
-            <span>Permissions Saved &amp; Applied!</span>
+            <span>Permissions Saved!</span>
           </div>
         )}
       </div>
 
-      {/* ─── 1. DASHBOARD TYPE SELECTOR PILLS ────────────────────────────────── */}
-      <div className="p-4 bg-white border border-[#dde1dc] rounded-2xl shadow-xs space-y-3">
-        <div className="text-xs font-mono font-bold uppercase tracking-wider text-[#5a635d]">
-          1. Select Dashboard Type:
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          {canManageCommonType && (
+      {/* Mobile Horizontal Selector (< lg) */}
+      <div className="lg:hidden flex border-b border-[#dde1dc] gap-2 overflow-x-auto text-xs font-medium pb-2 scrollbar-none">
+        {dashboardTypeItems.map((item) => {
+          const Icon = item.icon;
+          const isActive = selectedDashboardType === item.id;
+          return (
             <button
-              type="button"
-              onClick={() => setSelectedDashboardType('commonPam')}
-              className={`p-3.5 rounded-xl border text-left transition-all flex items-center gap-3 cursor-pointer ${
-                selectedDashboardType === 'commonPam'
-                  ? 'bg-[#1f4d3a] text-white border-[#1f4d3a] shadow-xs'
-                  : 'bg-[#fafbfa] text-[#1a1f1c] border-[#dde1dc] hover:bg-[#f0f7f3]'
+              key={item.id}
+              onClick={() => setSelectedDashboardType(item.id)}
+              className={`pb-2.5 px-3.5 flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
+                isActive
+                  ? 'border-[#1f4d3a] text-[#1f4d3a] font-semibold'
+                  : 'border-transparent text-[#5a635d] hover:text-[#1a1f1c]'
               }`}
             >
-              <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-                selectedDashboardType === 'commonPam' ? 'bg-white/20 text-white' : 'bg-[#eaf2ed] text-[#1f4d3a]'
-              }`}>
-                <Database className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="font-bold text-xs">Common PAM Dashboard</div>
-                <div className={`text-[11px] ${selectedDashboardType === 'commonPam' ? 'text-white/80' : 'text-[#5a635d]'}`}>
-                  Standard bioacoustic transects
-                </div>
-              </div>
+              <Icon className="w-4 h-4" />
+              <span>{item.label}</span>
             </button>
-          )}
-
-          {canManageLantanaType && (
-            <button
-              type="button"
-              onClick={() => setSelectedDashboardType('lantanaPam')}
-              className={`p-3.5 rounded-xl border text-left transition-all flex items-center gap-3 cursor-pointer ${
-                selectedDashboardType === 'lantanaPam'
-                  ? 'bg-[#1f4d3a] text-white border-[#1f4d3a] shadow-xs'
-                  : 'bg-[#fafbfa] text-[#1a1f1c] border-[#dde1dc] hover:bg-[#f0f7f3]'
-              }`}
-            >
-              <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-                selectedDashboardType === 'lantanaPam' ? 'bg-white/20 text-white' : 'bg-[#eaf2ed] text-[#1f4d3a]'
-              }`}>
-                <Leaf className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="font-bold text-xs">Lantana PAM Dashboard</div>
-                <div className={`text-[11px] ${selectedDashboardType === 'lantanaPam' ? 'text-white/80' : 'text-[#5a635d]'}`}>
-                  Restoration &amp; indicator metrics
-                </div>
-              </div>
-            </button>
-          )}
-
-          {canManageLiveType && (
-            <button
-              type="button"
-              onClick={() => setSelectedDashboardType('liveRecorder')}
-              className={`p-3.5 rounded-xl border text-left transition-all flex items-center gap-3 cursor-pointer ${
-                selectedDashboardType === 'liveRecorder'
-                  ? 'bg-[#1f4d3a] text-white border-[#1f4d3a] shadow-xs'
-                  : 'bg-[#fafbfa] text-[#1a1f1c] border-[#dde1dc] hover:bg-[#f0f7f3]'
-              }`}
-            >
-              <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-                selectedDashboardType === 'liveRecorder' ? 'bg-white/20 text-white' : 'bg-[#eaf2ed] text-[#1f4d3a]'
-              }`}>
-                <Radio className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="font-bold text-xs">Live Recorder Dashboard</div>
-                <div className={`text-[11px] ${selectedDashboardType === 'liveRecorder' ? 'text-white/80' : 'text-[#5a635d]'}`}>
-                  Realtime streaming field nodes
-                </div>
-              </div>
-            </button>
-          )}
-        </div>
+          );
+        })}
       </div>
+
+      {/* Main Workspace: Left Supabase-Style Hover-Expandable Rail + Right Content */}
+      <div className="flex items-start gap-6 relative min-h-[600px]">
+        {/* Left Side Supabase-Style Hover-Expandable Rail */}
+        <aside
+          className={`hidden lg:block shrink-0 sticky top-20 z-30 transition-all duration-200 ${
+            isNavPinned ? 'w-64' : 'w-16'
+          }`}
+        >
+          <div
+            onMouseEnter={handleNavMouseEnter}
+            onMouseLeave={handleNavMouseLeave}
+            className={`bg-[#ffffff] border border-[#dde1dc] rounded-2xl p-2 transition-all duration-200 ease-out flex flex-col gap-1.5 ${
+              isNavPinned
+                ? 'w-64 shadow-xs'
+                : isNavHovered
+                ? 'absolute left-0 top-0 w-64 shadow-xl z-40 bg-white'
+                : 'w-16 shadow-xs overflow-hidden'
+            }`}
+          >
+            {/* Header / Pin Button */}
+            <div className="flex items-center justify-between px-2 h-9 mb-1 border-b border-[#dde1dc]/60 min-h-[36px]">
+              <div
+                className={`text-[10px] font-mono font-bold uppercase tracking-wider text-[#5a635d] transition-all duration-200 overflow-hidden ${
+                  isNavHovered || isNavPinned ? 'opacity-100 max-w-[120px]' : 'opacity-0 max-w-0 pointer-events-none'
+                }`}
+              >
+                Dashboard Scope
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsNavPinned(!isNavPinned)}
+                className={`p-1.5 rounded-lg text-[#5a635d] hover:text-[#1f4d3a] hover:bg-[#f5f6f4] transition ${
+                  isNavHovered || isNavPinned ? 'ml-auto' : 'mx-auto'
+                }`}
+                title={isNavPinned ? 'Unpin menu (auto-collapse on mouse leave)' : 'Pin menu open'}
+              >
+                {isNavPinned ? (
+                  <PanelLeftClose className="w-4 h-4 text-[#1f4d3a]" />
+                ) : (
+                  <PanelLeftOpen className="w-4 h-4" />
+                )}
+              </button>
+            </div>
+
+            {/* Nav Items */}
+            {dashboardTypeItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = selectedDashboardType === item.id;
+              const isExpanded = isNavHovered || isNavPinned;
+
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setSelectedDashboardType(item.id)}
+                  title={!isExpanded ? `${item.label} — ${item.subtitle}` : undefined}
+                  className={`group relative flex items-center rounded-xl transition-colors font-medium text-xs min-h-[44px] w-full overflow-hidden ${
+                    isActive
+                      ? 'bg-[#1f4d3a] text-white shadow-2xs font-semibold'
+                      : 'text-[#5a635d] hover:text-[#1a1f1c] hover:bg-[#f5f6f4]'
+                  }`}
+                >
+                  <div className="w-10 h-10 flex items-center justify-center shrink-0">
+                    <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-[#5a635d] group-hover:text-[#1f4d3a]'}`} />
+                  </div>
+                  
+                  <div
+                    className={`transition-all duration-200 overflow-hidden flex-1 text-left ${
+                      isExpanded ? 'opacity-100 max-w-[180px] pr-2' : 'opacity-0 max-w-0 pointer-events-none'
+                    }`}
+                  >
+                    <div className="flex flex-col text-left overflow-hidden min-w-0">
+                      <span className="whitespace-nowrap truncate font-sans text-xs">
+                        {item.label}
+                      </span>
+                      <span className={`text-[10px] whitespace-nowrap truncate ${
+                        isActive ? 'text-white/70' : 'text-[#8a948e]'
+                      }`}>
+                        {item.subtitle}
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </aside>
+
+        {/* Right Side Content Container */}
+        <div className="flex-1 min-w-0 space-y-4">
+          {/* Top Console Switcher: Located directly above the content */}
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <AdminNavTabs compact />
+          </div>
 
       {/* ─── 2. SCOPE FILTERS (PROJECT & SITE) ────────────────────────────────── */}
       <div className="p-5 bg-white border border-[#dde1dc] rounded-2xl shadow-xs space-y-4">
@@ -365,8 +457,10 @@ export default function PublicVisibilityAdminPage() {
               className="w-full bg-[#fafbfa] border border-[#dde1dc] rounded-xl px-3.5 py-2.5 text-xs text-[#1a1f1c] font-medium focus:outline-none focus:border-[#1f4d3a]"
             >
               <option value="ALL">All Sites in Project (Default)</option>
-              {availableSites.map((s: any) => (
-                <option key={s.id} value={s.id}>{s.name || s.site_name}</option>
+              {uniqueSites.map((s) => (
+                <option key={s.siteName} value={s.siteName}>
+                  {s.siteName} {s.count > 1 ? `(${s.count} Recorders)` : ''}
+                </option>
               ))}
             </select>
           </div>
@@ -533,6 +627,8 @@ export default function PublicVisibilityAdminPage() {
               <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#1f4d3a]"></div>
             </label>
           </div>
+        </div>
+      </div>
         </div>
       </div>
     </div>

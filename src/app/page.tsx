@@ -10,6 +10,7 @@ import WhatWeProvide from './WhatWeProvide';
 import { Footer } from '@/components/Footer';
 import { useRole } from '@/components/layout/RoleContext';
 import { Database, MapPin, Bird, Radio, Activity, ArrowRight, Layers, Sparkles, CheckCircle2, Loader2, RefreshCw, Clock, Zap, Lock, Globe, ShieldCheck } from 'lucide-react';
+import { getProjectTypeStyle, formatProjectTypeLabel } from '@/lib/projectCategory';
 
 export default function HomePage() {
   const { currentRole, currentUser, canManageProject, canViewProject } = useRole();
@@ -475,11 +476,22 @@ export default function HomePage() {
                             <td>
                               <div className="font-semibold text-[#1a1f1c] flex items-center gap-2 flex-wrap">
                                 <span>{p.name}</span>
-                                {isLantana && (
-                                  <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-[#fef3c7] text-[#b45309] border border-[#fde68a]">
-                                    Restoration
-                                  </span>
-                                )}
+                                {(() => {
+                                  const effectiveCat = p.project_category || (isLantana ? 'restoration' : isLive ? 'live' : 'long-term observatory');
+                                  const style = getProjectTypeStyle(effectiveCat);
+                                  return (
+                                    <span
+                                      className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border whitespace-nowrap shrink-0 inline-flex items-center leading-none ${style.className}`}
+                                      style={{
+                                        backgroundColor: style.bgHex,
+                                        color: style.textHex,
+                                        borderColor: style.borderHex,
+                                      }}
+                                    >
+                                      {formatProjectTypeLabel(effectiveCat)}
+                                    </span>
+                                  );
+                                })()}
                               </div>
                               {p.description && (
                                 <div className="text-xs text-[#5a635d] max-w-sm truncate">{p.description}</div>
@@ -578,11 +590,22 @@ export default function HomePage() {
                         <td>
                           <div className="font-medium text-[#1a1f1c] flex items-center gap-2 flex-wrap">
                             <span>{p.name}</span>
-                            {isLantana && (
-                              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-[#fef3c7] text-[#b45309] border border-[#fde68a]">
-                                Restoration
-                              </span>
-                            )}
+                            {(() => {
+                              const effectiveCat = p.project_category || (isLantana ? 'restoration' : 'long-term observatory');
+                              const style = getProjectTypeStyle(effectiveCat);
+                              return (
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border whitespace-nowrap shrink-0 inline-flex items-center leading-none ${style.className}`}
+                                  style={{
+                                    backgroundColor: style.bgHex,
+                                    color: style.textHex,
+                                    borderColor: style.borderHex,
+                                  }}
+                                >
+                                  {formatProjectTypeLabel(effectiveCat)}
+                                </span>
+                              );
+                            })()}
                             {isPrivate && (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-100 text-amber-900 border border-amber-300">
                                 <Lock className="w-3 h-3" /> Private
@@ -651,6 +674,22 @@ export default function HomePage() {
                           <td>
                             <div className="font-medium text-[#1a1f1c] flex items-center gap-2 flex-wrap">
                               <span>{p.name}</span>
+                              {(() => {
+                                const effectiveCat = p.project_category || 'live';
+                                const style = getProjectTypeStyle(effectiveCat);
+                                return (
+                                  <span
+                                    className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border whitespace-nowrap shrink-0 inline-flex items-center leading-none ${style.className}`}
+                                    style={{
+                                      backgroundColor: style.bgHex,
+                                      color: style.textHex,
+                                      borderColor: style.borderHex,
+                                    }}
+                                  >
+                                    {formatProjectTypeLabel(effectiveCat)}
+                                  </span>
+                                );
+                              })()}
                               {p.public_visible === false && (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-100 text-amber-900 border border-amber-300">
                                   <Lock className="w-3 h-3" /> Private

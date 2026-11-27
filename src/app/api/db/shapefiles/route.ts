@@ -2,40 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { authGuard } from '@/lib/authGuard';
 
-const BUCKET = 'observatory-data';
-const MANIFEST_PATH = 'shapefiles/manifest.json';
-
-interface ShapefileManifestItem {
-  id: string; // targetId
-  targetId: string;
-  targetType: 'site' | 'project';
-  name: string;
-  habitat?: string; // 'LC' | 'LI' | 'CS' | 'common' | 'live'
-  projectId?: string;
-  siteId?: string;
-  updated_at: string;
-  centroid?: [number, number];
-}
-
-async function getManifest(): Promise<ShapefileManifestItem[]> {
-  try {
-    const { data, error } = await supabaseAdmin.storage.from(BUCKET).download(MANIFEST_PATH);
-    if (error || !data) return [];
-    const text = await data.text();
-    return JSON.parse(text) || [];
-  } catch {
-    return [];
-  }
-}
-
-async function saveManifest(manifest: ShapefileManifestItem[]): Promise<void> {
-  await supabaseAdmin.storage.from(BUCKET).upload(MANIFEST_PATH, JSON.stringify(manifest), {
-    contentType: 'application/json',
-    upsert: true
-  });
-}
-
-// GET: Fetch shapefiles manifest, all shapefiles with geojson, or single shapefile
+// GET: Fetch shapefiles list, all shapefiles with geojson, or single shapefile
 export async function GET(req: NextRequest) {
   try {
     const url = new URL(req.url);
@@ -46,73 +13,70 @@ export async function GET(req: NextRequest) {
 
     // 1. Single Shapefile requested
     if (id) {
-      const filePath = `shapefiles/${id}.geojson`;
-      const { data, error } = await supabaseAdmin.storage.from(BUCKET).download(filePath);
+      const { data, error } = await supabaseAdmin
+        .from('shapefiles')
+        .select('*')
+        .eq('id', id.trim().replace(/[^a-zA-Z0-9_-]/g, '_'))
+        .maybeSingle();
+
       if (error || !data) {
         return NextResponse.json({ error: 'Shapefile not found' }, { status: 404 });
       }
-      const text = await data.text();
-      const geojson = JSON.parse(text);
-      return NextResponse.json({ id, geojson });
+
+      return NextResponse.json({
+        id: data.id,
+        targetId: data.target_id,
+        targetType: data.target_type,
+        name: data.name,
+        habitat: data.habitat,
+        projectId: data.project_id,
+        siteId: data.site_id,
+        centroid: data.centroid,
+        geojson: data.geojson,
+        updated_at: data.updated_at
+      });
     }
 
-    const manifest = await getManifest();
+    // 2. Query shapefiles
+    let query = supabaseAdmin.from('shapefiles').select(loadAll ? '*' : 'id, target_id, target_type, name, habitat, project_id, site_id, centroid, updated_at');
 
-    // Filter manifest by target project or site if requested
-    let filteredManifest = manifest;
     if (projectId && projectId !== 'all' && projectId !== 'all_lantana') {
-      filteredManifest = filteredManifest.filter((item) => {
-        const itemTarget = item.targetId.toLowerCase();
-        const itemProj = (item.projectId || '').toLowerCase();
-        return itemTarget === projectId || itemTarget.startsWith(projectId + '_') || itemProj === projectId;
-      });
+      query = query.or(`project_id.ilike."${projectId}",target_id.ilike."${projectId}",target_id.ilike."${projectId}_%"`);
     }
 
     if (siteId && siteId !== 'all') {
-      filteredManifest = filteredManifest.filter((item) => {
-        const itemTarget = item.targetId.toLowerCase();
-        const itemSite = (item.siteId || '').toLowerCase();
-        return itemTarget === siteId || itemTarget.startsWith(siteId + '_') || itemSite === siteId;
-      });
+      query = query.or(`site_id.ilike."${siteId}",target_id.ilike."${siteId}"`);
     }
 
-    // 2. Load shapefiles with GeoJSON payload for map overlay
-    if (loadAll) {
-      const itemsWithGeojson = await Promise.all(
-        filteredManifest.map(async (item) => {
-          try {
-            const { data } = await supabaseAdmin.storage.from(BUCKET).download(`shapefiles/${item.targetId}.geojson`);
-            if (data) {
-              const text = await data.text();
-              const geojson = JSON.parse(text);
-              return { ...item, geojson };
-            }
-          } catch (e) {
-            console.error(`Error loading geojson for ${item.targetId}:`, e);
-          }
-          return null;
-        })
-      );
+    const { data: rows, error } = await query.order('updated_at', { ascending: false });
+    if (error) throw error;
 
-      return NextResponse.json({
-        items: itemsWithGeojson.filter(Boolean)
-      });
-    }
+    const items = (rows || []).map((r: any) => ({
+      id: r.id,
+      targetId: r.target_id,
+      targetType: r.target_type,
+      name: r.name,
+      habitat: r.habitat,
+      projectId: r.project_id,
+      siteId: r.site_id,
+      centroid: r.centroid,
+      ...(loadAll && r.geojson ? { geojson: r.geojson } : {}),
+      updated_at: r.updated_at
+    }));
 
-    // 3. Just manifest list
-    return NextResponse.json({ items: filteredManifest });
+    return NextResponse.json({ items });
   } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error('[shapefiles/GET] Error:', error);
+    return NextResponse.json({ error: error.message || 'Failed to fetch shapefiles' }, { status: 500 });
   }
 }
 
 // POST: Save or update shapefile for site or project
-// Only Admin, Project Manager (for assigned project), and Site Manager (for assigned site) can upload
 export async function POST(req: NextRequest) {
   const { user, error: authError } = await authGuard(req, ['Admin', 'Project Manager', 'Site Manager']);
   if (authError || !user) {
     return NextResponse.json(
-      { error: authError || 'Unauthorized: Only Admins, Project Managers (for assigned projects), and Site Managers (for assigned sites) can upload shapefiles.' },
+      { error: authError || 'Unauthorized: Only authorized managers and Admins can upload shapefiles.' },
       { status: 403 }
     );
   }
@@ -125,83 +89,56 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'targetId and geojson are required' }, { status: 400 });
     }
 
-    // Role-specific scope validation
-    const userRole = user.role;
-    if (userRole === 'Project Manager') {
-      const userProjects: string[] = [
-        ...(user.assignedProjects || []),
-        ...(user.assigned_projects || []),
-        ...(user.projectScopePermissions || []),
-        ...(user.project_scope_permissions || []),
-        ...(user.assignedProject ? [user.assignedProject] : []),
-        ...(user.assigned_project ? [user.assigned_project] : [])
-      ].map((p: any) => String(p).toLowerCase().trim()).filter(Boolean);
+    const sanitizedId = String(targetId).trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+    const assignedProj = projectId || (targetType === 'project' ? sanitizedId : null);
+    const assignedSite = siteId || (targetType === 'site' ? sanitizedId : null);
 
-      const targetProj = (projectId || (targetType === 'project' ? targetId : '') || '').toLowerCase().trim();
-
-      if (userProjects.length === 0) {
-        return NextResponse.json({ error: 'Unauthorized: No assigned projects found for this Project Manager account.' }, { status: 403 });
-      }
-
-      if (targetProj && targetProj !== 'all' && targetProj !== 'all_lantana' && !userProjects.includes(targetProj)) {
-        return NextResponse.json({ error: 'Unauthorized: Project Managers can only upload shapefiles for their assigned project.' }, { status: 403 });
-      }
-    } else if (userRole === 'Site Manager') {
-      const userSites: string[] = [
-        ...(user.assignedSites || []),
-        ...(user.assigned_sites || []),
-        ...(user.assignedSite ? [user.assignedSite] : []),
-        ...(user.assigned_site ? [user.assigned_site] : [])
-      ].map((s: any) => String(s).toLowerCase().trim()).filter(Boolean);
-
-      const targetSite = (siteId || (targetType === 'site' ? targetId : '') || '').toLowerCase().trim();
-
-      if (userSites.length === 0) {
-        return NextResponse.json({ error: 'Unauthorized: No assigned sites found for this Site Manager account.' }, { status: 403 });
-      }
-
-      if (targetSite && targetSite !== 'all' && !userSites.includes(targetSite)) {
-        return NextResponse.json({ error: 'Unauthorized: Site Managers can only upload shapefiles for their assigned site.' }, { status: 403 });
-      }
-    }
-
-    const sanitizedId = targetId.trim().replace(/[^a-zA-Z0-9_-]/g, '_');
-    const filePath = `shapefiles/${sanitizedId}.geojson`;
-
-    // 1. Upload GeoJSON payload to Supabase storage
-    const { error: uploadError } = await supabaseAdmin.storage
-      .from(BUCKET)
-      .upload(filePath, JSON.stringify(geojson), {
-        contentType: 'application/geo+json',
-        upsert: true
-      });
-
-    if (uploadError) {
-      throw uploadError;
-    }
-
-    // 2. Update Manifest
-    const manifest = await getManifest();
-    const existingIdx = manifest.findIndex(m => m.targetId === sanitizedId);
-    const manifestItem: ShapefileManifestItem = {
+    const payload = {
       id: sanitizedId,
-      targetId: sanitizedId,
-      targetType: targetType || 'site',
+      target_id: sanitizedId,
+      target_type: targetType || 'project',
       name: name || sanitizedId,
-      habitat: habitat || undefined,
-      projectId: projectId || (targetType === 'project' ? sanitizedId : undefined),
-      siteId: siteId || (targetType === 'site' ? sanitizedId : undefined),
-      centroid: centroid || undefined,
+      habitat: habitat || null,
+      project_id: assignedProj,
+      site_id: assignedSite,
+      centroid: centroid || null,
+      geojson: geojson,
       updated_at: new Date().toISOString()
     };
 
-    if (existingIdx >= 0) {
-      manifest[existingIdx] = manifestItem;
-    } else {
-      manifest.push(manifestItem);
+    const { data, error } = await supabaseAdmin
+      .from('shapefiles')
+      .upsert([payload], { onConflict: 'id' })
+      .select()
+      .single();
+
+    if (error) {
+      console.error('[shapefiles/POST] DB error:', error);
+      throw error;
     }
 
-    await saveManifest(manifest);
+    // Flag has_shapefile in projects or sites table
+    try {
+      if (targetType === 'project' && assignedProj) {
+        await supabaseAdmin.from('projects').update({ has_shapefile: true }).eq('id', assignedProj);
+      } else if (targetType === 'site' && assignedSite) {
+        await supabaseAdmin.from('sites').update({ has_shapefile: true }).or(`id.eq.${!isNaN(Number(assignedSite)) ? Number(assignedSite) : 0},unique_site_id.eq."${assignedSite}"`);
+      }
+    } catch (flagErr) {
+      console.warn('[shapefiles/POST] Warning updating has_shapefile flag:', flagErr);
+    }
+
+    const manifestItem = {
+      id: sanitizedId,
+      targetId: sanitizedId,
+      targetType: payload.target_type,
+      name: payload.name,
+      habitat: payload.habitat,
+      projectId: payload.project_id,
+      siteId: payload.site_id,
+      centroid: payload.centroid,
+      updated_at: payload.updated_at
+    };
 
     return NextResponse.json({
       success: true,
@@ -209,12 +146,12 @@ export async function POST(req: NextRequest) {
       manifestItem
     });
   } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error('[shapefiles/POST] Error:', error);
+    return NextResponse.json({ error: error.message || 'Failed to save shapefile' }, { status: 500 });
   }
 }
 
 // DELETE: Delete shapefile for site or project
-// Only Admin can delete shapefiles
 export async function DELETE(req: NextRequest) {
   const { user, error: authError } = await authGuard(req, ['Admin']);
   if (authError || !user) {
@@ -233,16 +170,17 @@ export async function DELETE(req: NextRequest) {
     }
 
     const sanitizedId = id.trim().replace(/[^a-zA-Z0-9_-]/g, '_');
-    const filePath = `shapefiles/${sanitizedId}.geojson`;
 
-    await supabaseAdmin.storage.from(BUCKET).remove([filePath]);
+    const { error } = await supabaseAdmin
+      .from('shapefiles')
+      .delete()
+      .eq('id', sanitizedId);
 
-    const manifest = await getManifest();
-    const updated = manifest.filter(m => m.targetId !== sanitizedId && m.id !== sanitizedId);
-    await saveManifest(updated);
+    if (error) throw error;
 
     return NextResponse.json({ success: true, id: sanitizedId });
   } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error('[shapefiles/DELETE] Error:', error);
+    return NextResponse.json({ error: error.message || 'Failed to delete shapefile' }, { status: 500 });
   }
 }

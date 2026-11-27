@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   CheckSquare, 
   Play, 
@@ -81,6 +81,18 @@ export default function ReviewQueuePage() {
   const availableSites = selectedProjectId === 'ALL'
     ? sitesList
     : sitesList.filter(s => s.project_id === selectedProjectId);
+
+  const uniqueSites = useMemo(() => {
+    const map = new Map<string, any>();
+    availableSites.forEach((s: any) => {
+      const name = String(s.name || '').trim();
+      if (!name) return;
+      if (!map.has(name)) {
+        map.set(name, s);
+      }
+    });
+    return Array.from(map.values()).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  }, [availableSites]);
 
   const selectedProjectName = selectedProjectId === 'ALL'
     ? 'ALL'
@@ -254,8 +266,8 @@ export default function ReviewQueuePage() {
               onChange={(e) => handleSiteChange(e.target.value)}
               className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-slate-900 font-bold focus:outline-none focus:border-indigo-500"
             >
-              <option value="ALL">All Sites in Project ({availableSites.length})</option>
-              {availableSites.map((s) => (
+              <option value="ALL">All Sites in Project ({uniqueSites.length})</option>
+              {uniqueSites.map((s: any) => (
                 <option key={s.id} value={s.id}>{s.name}</option>
               ))}
             </select>

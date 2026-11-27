@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authGuard } from '@/lib/authGuard';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import { hashPassword } from '@/lib/passwordUtils';
 
 function stripPasswordHash(u: any) {
   if (!u) return u;
@@ -30,11 +31,21 @@ export async function GET(req: NextRequest) {
 // POST: Create a new user (Admin only)
 export async function POST(req: NextRequest) {
   const { user, error: authError } = await authGuard(req, ['Admin']);
-  if (authError) return NextResponse.json({ error: authError }, { status: 401 });
+  if (authError || !user) return NextResponse.json({ error: authError || 'Unauthorized' }, { status: 401 });
 
   try {
     const body = await req.json();
-    const { data, error } = await supabaseAdmin.from('users').insert([body]).select().single();
+    const payload = { ...body };
+
+    // Hash password if supplied
+    if (payload.password) {
+      payload.password_hash = hashPassword(payload.password);
+      delete payload.password;
+    } else if (payload.password_hash && !payload.password_hash.startsWith('scrypt:')) {
+      payload.password_hash = hashPassword(payload.password_hash);
+    }
+
+    const { data, error } = await supabaseAdmin.from('users').insert([payload]).select().single();
     if (error) throw error;
     return NextResponse.json(stripPasswordHash(data));
   } catch (error: any) {
@@ -45,7 +56,7 @@ export async function POST(req: NextRequest) {
 // PUT: Update an existing user
 export async function PUT(req: NextRequest) {
   const { user, error: authError } = await authGuard(req); // Any logged in user
-  if (authError) return NextResponse.json({ error: authError }, { status: 401 });
+  if (authError || !user) return NextResponse.json({ error: authError || 'Unauthorized' }, { status: 401 });
 
   try {
     const body = await req.json();
@@ -68,6 +79,14 @@ export async function PUT(req: NextRequest) {
       delete updateData.status;
     }
 
+    // If changing password, hash it securely
+    if (updateData.password) {
+      updateData.password_hash = hashPassword(updateData.password);
+      delete updateData.password;
+    } else if (updateData.password_hash && !updateData.password_hash.startsWith('scrypt:')) {
+      updateData.password_hash = hashPassword(updateData.password_hash);
+    }
+
     const { data, error } = await supabaseAdmin.from('users').update(updateData).eq('id', id).select().single();
     if (error) throw error;
     return NextResponse.json(stripPasswordHash(data));
@@ -79,7 +98,7 @@ export async function PUT(req: NextRequest) {
 // DELETE: Delete a user (Admin only)
 export async function DELETE(req: NextRequest) {
   const { user, error: authError } = await authGuard(req, ['Admin']);
-  if (authError) return NextResponse.json({ error: authError }, { status: 401 });
+  if (authError || !user) return NextResponse.json({ error: authError || 'Unauthorized' }, { status: 401 });
 
   try {
     const url = new URL(req.url);

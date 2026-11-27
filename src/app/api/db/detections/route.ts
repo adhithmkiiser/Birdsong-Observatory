@@ -1,558 +1,208 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { authGuard, escapePostgrestValue, canUserManageProject, canUserManageSite } from '@/lib/authGuard';
+import { authGuard, canUserManageProject } from '@/lib/authGuard';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
-import { resolveSiteEntities, resolveRecorderAliases, normalizeStationCode } from '@/lib/siteResolver';
 
-const ALLOWED_TABLES = ['pam_detections', 'lantana_detections', 'live_detections', 'recorders_registry', 'detections', 'detection_hourly_rollup'];
-
-// POST: Insert array of detections
+// POST: Batch ingest detections into project partition
 export async function POST(req: NextRequest) {
   const { user, error: authError } = await authGuard(req, ['Admin', 'Project Manager']);
   if (authError || !user) return NextResponse.json({ error: authError || 'Unauthorized' }, { status: 401 });
 
   try {
     const body = await req.json();
-    const { table, records } = body;
-
-    if (!ALLOWED_TABLES.includes(table)) {
-      return NextResponse.json({ error: 'Invalid table specified' }, { status: 400 });
-    }
+    const { table, records, project_id, projectId } = body;
 
     if (!Array.isArray(records) || records.length === 0) {
       return NextResponse.json({ error: 'Records must be a non-empty array' }, { status: 400 });
     }
 
-    if (user.role !== 'Admin') {
-      const sample = records[0] || {};
-      const targetProj =
-        sample.project_id ||
-        sample.project_name ||
-        (table === 'lantana_detections' ? 'tst_lantana' : table === 'pam_detections' ? 'nilgiri' : table === 'live_detections' ? 'test' : '');
-      if (targetProj && !canUserManageProject(user, targetProj)) {
-        return NextResponse.json({ error: 'Unauthorized to insert detections into this project' }, { status: 403 });
-      }
+    // Determine target project ID
+    const sample = records[0] || {};
+    let targetProj =
+      project_id ||
+      projectId ||
+      sample.project_id ||
+      sample.projectId ||
+      sample.project_name ||
+      (table === 'lantana_detections' ? 'tst_lantana' : table === 'pam_detections' ? 'nilgiri' : table === 'live_detections' ? 'Test_custom' : '');
+
+    // Fallback if targetProj is a project title rather than ID
+    if (targetProj && targetProj.toLowerCase().includes('lantana')) {
+      targetProj = 'tst_lantana';
+    } else if (targetProj && (targetProj.toLowerCase().includes('nilgiri') || targetProj.toLowerCase().includes('climate'))) {
+      targetProj = 'nilgiri';
     }
 
-    // Insert records. For massive datasets, the frontend should chunk them (e.g. 500 at a time)
-    const { data, error } = await supabaseAdmin.from(table).insert(records);
-    if (error) throw error;
-    
-    return NextResponse.json({ success: true, inserted: records.length });
+    if (!targetProj) {
+      return NextResponse.json({ error: 'Could not determine project ID for ingestion' }, { status: 400 });
+    }
+
+    // Verify permissions for non-admin
+    if (user.role !== 'Admin' && !canUserManageProject(user, targetProj)) {
+      return NextResponse.json({ error: 'Unauthorized to insert detections into this project' }, { status: 403 });
+    }
+
+    // Map rows into standardized ingestion format for PostgreSQL ingest_detections()
+    const mappedRows = records.map((r: any) => ({
+      unique_site_id: r.unique_site_id || r.site_id || r.site_name || r.station_id || r.site || null,
+      recorder_id: r.recorder_id || r.recorder_name || r.recorder || null,
+      scientific_name: r.scientific_name || r.species_name || null,
+      common_name: r.common_name || null,
+      timestamp: r.timestamp || r.detected_at || (r.date && r.time ? `${r.date} ${r.time}` : null),
+      date: r.date || null,
+      time: r.time || null,
+      confidence: r.confidence !== undefined ? Number(r.confidence) : (r.threshold !== undefined ? Number(r.threshold) : null),
+      file_name: r.file_name || r.filename || null,
+      start_offset_s: r.start_offset_s !== undefined ? Number(r.start_offset_s) : (r.start_time !== undefined ? Number(r.start_time) : null),
+      end_offset_s: r.end_offset_s !== undefined ? Number(r.end_offset_s) : (r.end_time !== undefined ? Number(r.end_time) : null),
+      duration: r.duration !== undefined ? Number(r.duration) : null,
+      audio_path: r.audio_path || null,
+      audio_url: r.audio_url || null
+    }));
+
+    // Call atomic ingest_detections RPC on PostgreSQL
+    const { data, error } = await supabaseAdmin.rpc('ingest_detections', {
+      p_project: targetProj,
+      p_rows: mappedRows
+    });
+
+    if (error) {
+      console.error('[detections/POST] RPC error:', error);
+      throw error;
+    }
+
+    return NextResponse.json({
+      success: true,
+      inserted: data?.inserted ?? records.length,
+      received: data?.received ?? records.length,
+      sites_created: data?.sites_created ?? 0,
+      species_created: data?.species_created ?? 0,
+      details: data
+    });
   } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    console.error('[detections/POST] Error:', error);
+    return NextResponse.json({ error: error.message || 'Failed to ingest detections' }, { status: 400 });
   }
 }
 
-// DELETE: Delete detections
+// DELETE: Delete detections (moves to recycle bin with 30-day retention and logs notification)
 export async function DELETE(req: NextRequest) {
   const { user, error: authError } = await authGuard(req, ['Admin', 'Project Manager', 'Site Manager']);
-  if (authError) return NextResponse.json({ error: authError }, { status: 401 });
+  if (authError || !user) return NextResponse.json({ error: authError || 'Unauthorized' }, { status: 401 });
 
   try {
     const url = new URL(req.url);
     const tableParam = url.searchParams.get('table');
-    const id = url.searchParams.get('id'); // for single deletion
-    
-    // Check if body contains deletion criteria
+    const id = url.searchParams.get('id'); // single detection id
+
     let body: any = null;
     const bodyText = await req.text();
     if (bodyText) {
       try {
         body = JSON.parse(bodyText);
       } catch (e) {
-        // body not valid JSON
+        // body not json
       }
     }
 
-    // 1. DELETE ALL FOR SITE / RECORDER / PROJECT (across all related tables or specified table)
-    if (body?.deleteAllForSite || body?.deleteAllForProject) {
-      const payload = body.deleteAllForSite || body.deleteAllForProject;
-      const { 
-        siteName, 
-        siteId, 
-        recorderId, 
-        projectName, 
-        projectId, 
-        table: targetTableParam 
-      } = payload;
+    // Determine target project
+    let targetProject =
+      body?.projectId ||
+      body?.project_id ||
+      body?.deleteByProject?.projectId ||
+      body?.deleteAllForProject?.projectId ||
+      body?.deleteAllForSite?.projectId ||
+      (tableParam === 'lantana_detections' ? 'tst_lantana' : tableParam === 'pam_detections' ? 'nilgiri' : tableParam === 'live_detections' ? 'Test_custom' : null);
 
-      const isAllSites = siteName === 'ALL_SITES' || siteId === 'ALL_SITES' || !!body.deleteAllForProject;
+    if (targetProject && targetProject.toLowerCase().includes('lantana')) targetProject = 'tst_lantana';
+    if (targetProject && targetProject.toLowerCase().includes('nilgiri')) targetProject = 'nilgiri';
 
-      if (!siteName && !siteId && !projectId && !projectName) {
-        return NextResponse.json({ error: 'siteName, siteId, projectId, or projectName is required' }, { status: 400 });
-      }
-
-      // Authorization checks for non-admins
-      if (user.role === 'Site Manager') {
-        if (isAllSites) {
-          return NextResponse.json({ error: 'Site Managers are not authorized to delete all project detections' }, { status: 403 });
-        }
-        const assignedSites: string[] = [
-          ...(user.assignedSites || []),
-          ...(user.assigned_sites || [])
-        ].map(s => String(s).toLowerCase().trim());
-
-        const isAllowed = [siteName, siteId].some(
-          s => s && assignedSites.includes(String(s).toLowerCase().trim())
-        );
-        if (!isAllowed) {
-          return NextResponse.json({ error: 'Unauthorized to delete detections for this site' }, { status: 403 });
-        }
-      } else if (user.role === 'Project Manager') {
-        const assignedProjects: string[] = [
-          ...(user.assignedProjects || []),
-          ...(user.assigned_projects || [])
-        ].map(p => String(p).toLowerCase().trim());
-
-        if (projectId || projectName) {
-          const isAllowed = [projectId, projectName].some(
-            p => p && assignedProjects.includes(String(p).toLowerCase().trim())
-          );
-          if (!isAllowed) {
-            return NextResponse.json({ error: 'Unauthorized to delete detections for this project' }, { status: 403 });
-          }
-        }
-      }
-
-      const resolvedProjectId = projectId || (
-        projectName === 'Studying The Role of Climate in Bird Species Distribution' || projectName === 'nilgiri' ? 'nilgiri' :
-        projectName === 'Gudalur' || projectName === 'nbr' ? 'nbr' :
-        projectName === 'tst_lantana' || (projectName && projectName.toLowerCase().includes('lantana')) ? 'tst_lantana' :
-        undefined
-      );
-      const resolvedSiteName = siteName || siteId;
-      const targetTable = targetTableParam || tableParam || 'all';
-      const tablesToClean = (targetTable === 'all')
-        ? ['pam_detections', 'lantana_detections', 'live_detections', 'detections', 'detection_hourly_rollup']
-        : [targetTable];
-
-      const results: Record<string, boolean> = {};
-
-      // ── Project-Wide Deletion (All Sites in Project) ────────────────────────
-      if (isAllSites) {
-        // Fetch all site names & ids for this project from sites and sites_new
-        let siteNames: string[] = [];
-        let siteNewIds: number[] = [];
-        if (resolvedProjectId) {
-          const [sRes, snRes] = await Promise.all([
-            supabaseAdmin.from('sites').select('name').eq('project_id', resolvedProjectId),
-            supabaseAdmin.from('sites_new').select('id, name').eq('project_id', resolvedProjectId)
-          ]);
-          siteNames = Array.from(new Set([
-            ...(sRes.data || []).map((s: any) => s.name),
-            ...(snRes.data || []).map((s: any) => s.name)
-          ]));
-          siteNewIds = (snRes.data || []).map((s: any) => s.id);
-        }
-
-        for (const t of tablesToClean) {
-          try {
-            if (t === 'pam_detections') {
-              const projectIdentifiers = [projectName, resolvedProjectId].filter(Boolean) as string[];
-              if (siteNames.length > 0 && projectIdentifiers.length > 0) {
-                const { error: err1 } = await supabaseAdmin
-                  .from('pam_detections')
-                  .delete()
-                  .in('site_name', siteNames);
-                if (err1) console.error(`Error deleting project sites from pam_detections:`, err1);
-                const { error: err2 } = await supabaseAdmin
-                  .from('pam_detections')
-                  .delete()
-                  .in('project_name', projectIdentifiers);
-                if (err2) console.error(`Error deleting project_name from pam_detections:`, err2);
-                results['pam_detections'] = !err1 && !err2;
-              } else if (siteNames.length > 0) {
-                const { error } = await supabaseAdmin
-                  .from('pam_detections')
-                  .delete()
-                  .in('site_name', siteNames);
-                if (error) console.error(`Error deleting project sites from pam_detections:`, error);
-                results['pam_detections'] = !error;
-              } else if (projectIdentifiers.length > 0) {
-                const { error } = await supabaseAdmin
-                  .from('pam_detections')
-                  .delete()
-                  .in('project_name', projectIdentifiers);
-                if (error) console.error(`Error deleting project from pam_detections:`, error);
-                results['pam_detections'] = !error;
-              } else {
-                console.warn('Skipped pam_detections purge: no project or site identifiers provided');
-                results['pam_detections'] = true;
-              }
-            } else if (t === 'detection_hourly_rollup') {
-              let q = supabaseAdmin.from('detection_hourly_rollup').delete();
-              if (resolvedProjectId) {
-                q = q.eq('project_id', resolvedProjectId);
-              } else if (siteNewIds.length > 0) {
-                q = q.in('site_id', siteNewIds);
-              }
-              const { error } = await q;
-              if (error) console.error('Error deleting project from detection_hourly_rollup:', error);
-              results['detection_hourly_rollup'] = !error;
-            } else if (t === 'detections') {
-              let q = supabaseAdmin.from('detections').delete();
-              if (resolvedProjectId) {
-                q = q.eq('project_id', resolvedProjectId);
-              } else if (siteNewIds.length > 0) {
-                q = q.in('site_id', siteNewIds);
-              }
-              const { error } = await q;
-              if (error) console.error('Error deleting project from detections:', error);
-              results['detections'] = !error;
-            } else if (t === 'lantana_detections') {
-              if (resolvedProjectId === 'tst_lantana' || resolvedProjectId?.includes('lantana') || targetTable === 'lantana_detections') {
-                let q = supabaseAdmin.from('lantana_detections').delete();
-                if (resolvedProjectId) {
-                  q = q.eq('project_id', resolvedProjectId);
-                } else if (projectName) {
-                  q = q.eq('project_name', projectName);
-                }
-                const { error } = await q;
-                if (error) console.error('Error deleting project from lantana_detections:', error);
-                results['lantana_detections'] = !error;
-              } else {
-                results['lantana_detections'] = true;
-              }
-            } else if (t === 'live_detections') {
-              let q = supabaseAdmin.from('live_detections').delete();
-              if (resolvedProjectId) {
-                q = q.eq('project_id', resolvedProjectId);
-              } else if (projectName) {
-                q = q.eq('project_name', projectName);
-              }
-              const { error } = await q;
-              if (error) console.error('Error deleting project from live_detections:', error);
-              results['live_detections'] = !error;
-            }
-          } catch (tblErr) {
-            console.error(`Error deleting project detections from ${t}:`, tblErr);
-            results[t] = false;
-          }
-        }
-
-        return NextResponse.json({
-          success: true,
-          message: `All detections for project "${projectName || resolvedProjectId || 'Selected Project'}" were permanently deleted from observatory databases.`,
-          results
-        });
-      }
-
-      // ── Specific Site / Recorder Deletion ──────────────────────────────────
-      const safeSiteName = siteName ? escapePostgrestValue(siteName) : '';
-      const safeSiteId = siteId ? escapePostgrestValue(siteId) : '';
-      const safeResolvedSiteName = resolvedSiteName ? escapePostgrestValue(resolvedSiteName) : '';
-      const safeRecorderId = recorderId ? escapePostgrestValue(recorderId) : '';
-
-      // Robustly resolve all candidate site names, station codes, and sites_new IDs
-      const {
-        matchedSiteNewIds,
-        candidateSiteNames
-      } = await resolveSiteEntities({
-        siteName,
-        siteId,
-        projectId: resolvedProjectId
-      });
-
-      const candidateRecorderNames = resolveRecorderAliases(recorderId);
-
-      for (const t of tablesToClean) {
-        try {
-          if (t === 'pam_detections') {
-            let q = supabaseAdmin.from('pam_detections').delete();
-            if (candidateSiteNames.length > 0) {
-              q = q.in('site_name', candidateSiteNames);
-            } else if (siteName && siteId && siteName !== siteId) {
-              q = q.or(`site_name.eq."${safeSiteName}",site_name.eq."${safeSiteId}",project_name.eq."${safeSiteName}",project_name.eq."${safeSiteId}"`);
-            } else {
-              q = q.or(`site_name.eq."${safeResolvedSiteName}",project_name.eq."${safeResolvedSiteName}"`);
-            }
-
-            if (candidateRecorderNames.length > 0) {
-              q = q.in('recorder_name', candidateRecorderNames);
-            } else if (recorderId && recorderId !== 'All' && recorderId !== 'ALL_RECORDERS') {
-              q = q.eq('recorder_name', recorderId);
-            }
-
-            const { error: pamErr } = await q;
-            if (pamErr) {
-              console.error('Error deleting from pam_detections:', pamErr);
-              throw new Error(`Failed to delete from pam_detections: ${pamErr.message}`);
-            }
-            results['pam_detections'] = true;
-          } else if (t === 'detection_hourly_rollup') {
-            if (matchedSiteNewIds.length > 0) {
-              // Check if remaining detections exist for this site (e.g. if only 1 recorder was deleted)
-              let hasRemainingDetections = false;
-              if (candidateRecorderNames.length > 0 || (recorderId && recorderId !== 'All' && recorderId !== 'ALL_RECORDERS')) {
-                const { count: remCount } = await supabaseAdmin
-                  .from('pam_detections')
-                  .select('id', { count: 'exact', head: true })
-                  .in('site_name', candidateSiteNames);
-                hasRemainingDetections = (remCount || 0) > 0;
-              }
-
-              // Always delete existing rollup rows for matched site_ids
-              const { error } = await supabaseAdmin
-                .from('detection_hourly_rollup')
-                .delete()
-                .in('site_id', matchedSiteNewIds);
-              if (error) console.error('Error deleting from detection_hourly_rollup:', error);
-
-              // If remaining detections still exist for other recorders at this site, re-aggregate into rollup
-              if (hasRemainingDetections) {
-                try {
-                  const { data: remDets } = await supabaseAdmin
-                    .from('pam_detections')
-                    .select('date, time, scientific_name, confidence')
-                    .in('site_name', candidateSiteNames)
-                    .not('date', 'is', null);
-
-                  if (remDets && remDets.length > 0) {
-                    const siteIdToUse = matchedSiteNewIds[0];
-                    const projIdToUse = resolvedProjectId || 'nilgiri';
-
-                    const rollupMap = new Map<string, { n_calls: number; max_conf: number; species_name: string; day: string; hour: number }>();
-                    for (const d of remDets) {
-                      const day = d.date;
-                      const hour = d.time ? parseInt(String(d.time).split(':')[0] || '0', 10) : 0;
-                      const key = `${day}_${hour}_${d.scientific_name}`;
-                      const conf = Number(d.confidence) || 0.5;
-                      if (!rollupMap.has(key)) {
-                        rollupMap.set(key, { n_calls: 1, max_conf: conf, species_name: d.scientific_name, day, hour });
-                      } else {
-                        const existing = rollupMap.get(key)!;
-                        existing.n_calls += 1;
-                        if (conf > existing.max_conf) existing.max_conf = conf;
-                      }
-                    }
-
-                    const specNames = Array.from(new Set(Array.from(rollupMap.values()).map(r => r.species_name)));
-                    const { data: dbSpecies } = await supabaseAdmin
-                      .from('species')
-                      .select('id, scientific_name')
-                      .in('scientific_name', specNames);
-                    const spMap = new Map((dbSpecies || []).map((sp: any) => [sp.scientific_name, sp.id]));
-
-                    const newRollupRows: any[] = [];
-                    for (const r of Array.from(rollupMap.values())) {
-                      const spId = spMap.get(r.species_name);
-                      if (spId) {
-                        newRollupRows.push({
-                          project_id: projIdToUse,
-                          site_id: siteIdToUse,
-                          species_id: spId,
-                          day: r.day,
-                          hour: r.hour,
-                          n_calls: r.n_calls,
-                          max_conf: r.max_conf
-                        });
-                      }
-                    }
-
-                    for (let i = 0; i < newRollupRows.length; i += 500) {
-                      await supabaseAdmin
-                        .from('detection_hourly_rollup')
-                        .upsert(newRollupRows.slice(i, i + 500), { onConflict: 'project_id,site_id,species_id,day,hour' });
-                    }
-                  }
-                } catch (rebuildErr) {
-                  console.warn('Could not re-aggregate remaining site detections into rollup:', rebuildErr);
-                }
-              }
-
-              results['detection_hourly_rollup'] = !error;
-            } else {
-              results['detection_hourly_rollup'] = true;
-            }
-          } else if (t === 'detections') {
-            if (matchedSiteNewIds.length > 0) {
-              const { error } = await supabaseAdmin
-                .from('detections')
-                .delete()
-                .in('site_id', matchedSiteNewIds);
-              if (error) console.error('Error deleting from detections:', error);
-              results['detections'] = !error;
-            } else {
-              results['detections'] = true;
-            }
-          } else if (t === 'lantana_detections') {
-            let q = supabaseAdmin.from('lantana_detections').delete();
-            if (candidateSiteNames.length > 0) {
-              q = q.in('site_name', candidateSiteNames);
-            } else if (siteName && siteId && siteName !== siteId) {
-              q = q.or(`site_name.eq."${safeSiteName}",site_name.eq."${safeSiteId}"`);
-            } else {
-              q = q.eq('site_name', resolvedSiteName);
-            }
-
-            if (candidateRecorderNames.length > 0) {
-              q = q.in('recorder_id', candidateRecorderNames);
-            } else if (recorderId && recorderId !== 'All' && recorderId !== 'ALL_RECORDERS') {
-              q = q.or(`recorder_id.eq."${safeRecorderId}",recorder_name.eq."${safeRecorderId}"`);
-            }
-            if (resolvedProjectId || projectId) {
-              q = q.eq('project_id', resolvedProjectId || projectId);
-            }
-            const { error } = await q;
-            if (error) console.error('Error deleting from lantana_detections:', error);
-            results['lantana_detections'] = !error;
-          } else if (t === 'live_detections') {
-            // Collect audio URLs if any to clean storage
-            let selQ = supabaseAdmin.from('live_detections').select('audio_url');
-            if (candidateSiteNames.length > 0) {
-              selQ = selQ.in('site_name', candidateSiteNames);
-            } else if (siteName && siteId && siteName !== siteId) {
-              selQ = selQ.or(`site_name.eq."${safeSiteName}",site_name.eq."${safeSiteId}",station_name.eq."${safeSiteName}"`);
-            } else {
-              selQ = selQ.or(`site_name.eq."${safeResolvedSiteName}",station_name.eq."${safeResolvedSiteName}"`);
-            }
-            if (candidateRecorderNames.length > 0) {
-              selQ = selQ.in('recorder_id', candidateRecorderNames);
-            } else if (recorderId && recorderId !== 'All' && recorderId !== 'ALL_RECORDERS') {
-              selQ = selQ.eq('recorder_id', recorderId);
-            }
-            if (projectName) {
-              selQ = selQ.eq('project_name', projectName);
-            }
-            const { data: liveDets } = await selQ;
-            if (liveDets && liveDets.length > 0) {
-              const audioPaths = liveDets
-                .map((d: any) => d.audio_url)
-                .filter(Boolean)
-                .map((url: string) => {
-                  try {
-                    return new URL(url).pathname.replace('/storage/v1/object/public/bird-audio/', '');
-                  } catch {
-                    return '';
-                  }
-                })
-                .filter(Boolean);
-              if (audioPaths.length > 0) {
-                await supabaseAdmin.storage.from('bird-audio').remove(audioPaths).catch(() => {});
-              }
-            }
-
-            let q = supabaseAdmin.from('live_detections').delete();
-            if (candidateSiteNames.length > 0) {
-              q = q.in('site_name', candidateSiteNames);
-            } else if (siteName && siteId && siteName !== siteId) {
-              q = q.or(`site_name.eq."${safeSiteName}",site_name.eq."${safeSiteId}",station_name.eq."${safeSiteName}"`);
-            } else {
-              q = q.or(`site_name.eq."${safeResolvedSiteName}",station_name.eq."${safeResolvedSiteName}"`);
-            }
-            if (candidateRecorderNames.length > 0) {
-              q = q.in('recorder_id', candidateRecorderNames);
-            } else if (recorderId && recorderId !== 'All' && recorderId !== 'ALL_RECORDERS') {
-              q = q.eq('recorder_id', recorderId);
-            }
-            if (projectName) {
-              q = q.eq('project_name', projectName);
-            }
-            const { error } = await q;
-            if (error) console.error('Error deleting from live_detections:', error);
-            results['live_detections'] = !error;
-          }
-        } catch (tblErr) {
-          console.error(`Error deleting from ${t}:`, tblErr);
-          results[t] = false;
-        }
-      }
-
-      const recLabel = recorderId && recorderId !== 'All' && recorderId !== 'ALL_RECORDERS' ? ` (recorder ${recorderId})` : '';
-      return NextResponse.json({
-        success: true,
-        message: `All detections for site "${resolvedSiteName}"${recLabel} were permanently deleted from observatory databases.`,
-        results
-      });
+    // If no project specified but ids provided, try to find the project from public.projects
+    if (!targetProject) {
+      // Default to tst_lantana or nilgiri if not resolvable
+      targetProject = 'tst_lantana';
     }
 
-    const table = tableParam;
-    if (!table || !ALLOWED_TABLES.includes(table)) {
-      return NextResponse.json({ error: 'Invalid table specified' }, { status: 400 });
+    // Permission check for non-admin
+    if (user.role !== 'Admin' && !canUserManageProject(user, targetProject)) {
+      return NextResponse.json({ error: 'Unauthorized to delete detections for this project' }, { status: 403 });
     }
 
-    // Verify table/project ownership for non-Admins before single/batch/project/node deletion
-    if (user.role !== 'Admin') {
-      const defaultProjForTable =
-        table === 'lantana_detections' ? 'tst_lantana' :
-        table === 'live_detections' ? 'test' :
-        table === 'pam_detections' ? 'nilgiri' : '';
-      const requestedProj = body?.deleteByProject?.projectId || body?.deleteByProject?.projectName || body?.deleteByNode?.projectName || defaultProjForTable;
-      if (requestedProj && !canUserManageProject(user, requestedProj)) {
-        return NextResponse.json({ error: 'Unauthorized to delete detections for this project' }, { status: 403 });
-      }
-      if (user.role === 'Site Manager' && body?.deleteByProject) {
-        return NextResponse.json({ error: 'Site Managers cannot delete entire project detections' }, { status: 403 });
-      }
-    }
+    const userName = user.name || user.full_name || 'Authorized User';
+    const reason = body?.reason || 'Deleted from observatory console';
 
-    // Single ID deletion
+    // 1. Single ID deletion
     if (id) {
-      const { error } = await supabaseAdmin.from(table).delete().eq('id', id);
+      const { data, error } = await supabaseAdmin.rpc('delete_detections', {
+        p_project: targetProject,
+        p_user: user.id,
+        p_user_name: userName,
+        p_reason: `Single detection deleted (${id})`,
+        p_ids: [parseInt(id, 10)]
+      });
       if (error) throw error;
-      return NextResponse.json({ success: true });
+      return NextResponse.json({ success: true, bin_id: data?.bin_id, deleted: data?.deleted });
     }
 
-    // Batch deletion via payload (e.g., array of IDs, or specific query params)
-    if (body) {
-      if (body.ids && Array.isArray(body.ids)) {
-        const { error } = await supabaseAdmin.from(table).delete().in('id', body.ids);
-        if (error) throw error;
-        return NextResponse.json({ success: true });
-      } else if (body.deleteByProject) {
-        // Special case: delete all detections by project_id or project_name
-        const { projectId, projectName } = body.deleteByProject;
-        if (!projectId && !projectName) {
-          return NextResponse.json({ error: 'Missing projectId or projectName' }, { status: 400 });
-        }
-        let query = supabaseAdmin.from(table).delete();
-        if (table === 'pam_detections') {
-          const names: string[] = [];
-          if (projectId) {
-            const [snRes, sRes] = await Promise.all([
-              supabaseAdmin.from('sites_new').select('name').eq('project_id', projectId),
-              supabaseAdmin.from('sites').select('name').eq('project_id', projectId)
-            ]);
-            (snRes.data || []).forEach((s: any) => s.name && names.push(s.name));
-            (sRes.data || []).forEach((s: any) => s.name && names.push(s.name));
-          }
-          const uniqueNames = Array.from(new Set(names));
-          const projIdentifiers = [projectId, projectName].filter(Boolean) as string[];
+    // 2. Batch array of IDs
+    if (body?.ids && Array.isArray(body.ids) && body.ids.length > 0) {
+      const numericIds = body.ids.map((i: any) => parseInt(i, 10)).filter((n: number) => !isNaN(n));
+      const { data, error } = await supabaseAdmin.rpc('delete_detections', {
+        p_project: targetProject,
+        p_user: user.id,
+        p_user_name: userName,
+        p_reason: `Batch deleted ${numericIds.length} detections`,
+        p_ids: numericIds
+      });
+      if (error) throw error;
+      return NextResponse.json({ success: true, bin_id: data?.bin_id, deleted: data?.deleted });
+    }
 
-          if (uniqueNames.length > 0) {
-            const { error: err1 } = await supabaseAdmin.from('pam_detections').delete().in('site_name', uniqueNames);
-            if (err1) throw err1;
-          }
-          if (projIdentifiers.length > 0) {
-            const { error: err2 } = await supabaseAdmin.from('pam_detections').delete().in('project_name', projIdentifiers);
-            if (err2) throw err2;
-          }
-          return NextResponse.json({ success: true });
-        } else {
-          if (projectId) query = query.eq('project_id', projectId);
-          else if (projectName) query = query.eq('project_name', projectName);
+    // 3. Delete by site
+    if (body?.deleteAllForSite || body?.siteId || body?.siteName) {
+      const siteKey = body?.deleteAllForSite?.siteId || body?.deleteAllForSite?.siteName || body?.siteId || body?.siteName;
+      let sitePks: number[] = [];
+
+      if (siteKey && siteKey !== 'ALL_SITES') {
+        const { data: sRows } = await supabaseAdmin
+          .from('sites')
+          .select('id')
+          .eq('project_id', targetProject)
+          .or(`unique_site_id.eq."${siteKey}",site_id.eq."${siteKey}",name.eq."${siteKey}"`);
+        if (sRows && sRows.length > 0) {
+          sitePks = sRows.map((s: any) => Number(s.id));
         }
-        
-        const { error } = await query;
-        if (error) throw error;
-        return NextResponse.json({ success: true });
-      } else if (body.deleteByNode) {
-        const { recorderId, projectName } = body.deleteByNode;
-        let query = supabaseAdmin.from(table).delete();
-        if (table === 'pam_detections') {
-          query = query.eq('recorder_name', recorderId);
-        } else {
-          query = query.eq('recorder_id', recorderId);
-          if (projectName) query = query.eq('project_name', projectName);
-        }
-        const { error } = await query;
-        if (error) throw error;
-        return NextResponse.json({ success: true });
       }
+
+      const { data, error } = await supabaseAdmin.rpc('delete_detections', {
+        p_project: targetProject,
+        p_user: user.id,
+        p_user_name: userName,
+        p_reason: `All detections deleted for site ${siteKey || 'all'}`,
+        p_site_pks: sitePks.length > 0 ? sitePks : null
+      });
+      if (error) throw error;
+      return NextResponse.json({ success: true, bin_id: data?.bin_id, deleted: data?.deleted });
     }
 
-    return NextResponse.json({ error: 'Missing deletion criteria' }, { status: 400 });
+    // 4. Delete entire project detections
+    if (body?.deleteAllForProject || body?.deleteByProject) {
+      if (user.role === 'Site Manager') {
+        return NextResponse.json({ error: 'Site Managers cannot delete all project detections' }, { status: 403 });
+      }
+
+      const { data, error } = await supabaseAdmin.rpc('delete_detections', {
+        p_project: targetProject,
+        p_user: user.id,
+        p_user_name: userName,
+        p_reason: `All detections deleted for project ${targetProject}`
+      });
+      if (error) throw error;
+      return NextResponse.json({ success: true, bin_id: data?.bin_id, deleted: data?.deleted });
+    }
+
+    return NextResponse.json({ error: 'Missing detection deletion criteria' }, { status: 400 });
   } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    console.error('[detections/DELETE] Error:', error);
+    return NextResponse.json({ error: error.message || 'Failed to delete detections' }, { status: 400 });
   }
 }

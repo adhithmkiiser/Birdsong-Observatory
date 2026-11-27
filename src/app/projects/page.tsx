@@ -287,9 +287,9 @@ export default function ProjectsPage() {
 
       {/* View Project Details Modal */}
       {selectedProject && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white border border-slate-200 rounded-3xl shadow-2xl max-w-xl w-full overflow-hidden flex flex-col justify-between">
-            <div className="p-6 bg-gradient-to-r from-[#022c22] via-[#0f172a] to-[#1e1b4b] text-white relative">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-in fade-in duration-200">
+          <div className="bg-white border border-slate-200 rounded-3xl shadow-2xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden my-auto">
+            <div className="p-5 sm:p-6 bg-gradient-to-r from-[#022c22] via-[#0f172a] to-[#1e1b4b] text-white relative shrink-0">
               <button
                 onClick={() => setSelectedProject(null)}
                 className="absolute top-4 right-4 p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition"
@@ -303,7 +303,7 @@ export default function ProjectsPage() {
               <p className="text-xs text-slate-300 font-medium">{selectedProject.description}</p>
             </div>
 
-            <div className="p-6 space-y-4 text-xs">
+            <div className="p-5 sm:p-6 space-y-4 text-xs overflow-y-auto flex-1">
               <div className="grid grid-cols-3 gap-3 text-center">
                 <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200">
                   <div className="text-[10px] text-slate-400 font-bold">Manager</div>
@@ -442,9 +442,9 @@ export default function ProjectsPage() {
 
       {/* Edit Project Modal */}
       {editingProj && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white border border-slate-200 rounded-3xl shadow-2xl max-w-md w-full overflow-hidden flex flex-col justify-between">
-            <div className="p-6 bg-gradient-to-r from-[#022c22] via-[#0f172a] to-[#1e1b4b] text-white relative">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-in fade-in duration-200">
+          <div className="bg-white border border-slate-200 rounded-3xl shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden text-xs my-auto">
+            <div className="p-5 sm:p-6 bg-gradient-to-r from-[#022c22] via-[#0f172a] to-[#1e1b4b] text-white relative shrink-0">
               <button
                 onClick={() => setEditingProj(null)}
                 className="absolute top-4 right-4 p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition"
@@ -455,7 +455,7 @@ export default function ProjectsPage() {
               <p className="text-xs text-slate-300 font-medium">Modify existing project details and images.</p>
             </div>
 
-            <form onSubmit={handleEditProject} className="p-6 space-y-4 text-xs">
+            <form onSubmit={handleEditProject} className="p-5 sm:p-6 space-y-4 text-xs overflow-y-auto flex-1 overscroll-contain">
               <div>
                 <label className="font-extrabold text-slate-700 block mb-1">Project Name</label>
                 <input
@@ -524,7 +524,7 @@ export default function ProjectsPage() {
                 />
               </div>
 
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2 sticky bottom-0 bg-white/95 backdrop-blur-xs py-2 mt-4 shrink-0">
                 <button
                   type="button"
                   onClick={() => setEditingProj(null)}

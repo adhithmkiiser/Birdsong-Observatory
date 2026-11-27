@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Database, 
   Upload, 
@@ -21,7 +21,13 @@ import {
   Eye,
   Download,
   Globe,
-  Lock
+  Lock,
+  Bell,
+  RotateCcw,
+  Clock,
+  ShieldAlert,
+  PanelLeftOpen,
+  PanelLeftClose
 } from 'lucide-react';
 import { useRole } from '@/components/layout/RoleContext';
 import { supabase } from '@/lib/supabase';
@@ -29,11 +35,13 @@ import { apiFetch } from '@/lib/apiClient';
 import { AdminNavTabs } from '@/components/admin/AdminNavTabs';
 import { ShapefileUploadField } from '@/components/admin/ShapefileUploadField';
 import { ParsedShapefileResult } from '@/lib/shapefileParser';
+import { getProjectTypeStyle, formatProjectTypeLabel } from '@/lib/projectCategory';
 
 interface ProjectItem {
   id: string;
   title: string;
   type?: string;
+  projectCategory?: string;
   tag: string;
   collaboration: string;
   description: string;
@@ -58,8 +66,9 @@ interface SiteItem {
 const mapDbProjectToItem = (p: any): ProjectItem => ({
   id: p.id,
   type: p.project_type || 'PAM',
-  title: p.name,
-  tag: 'Bioacoustic Survey',
+  projectCategory: p.project_category || (p.project_type === 'Lantana' ? 'restoration' : 'long-term observatory'),
+  title: p.name || p.title || p.id,
+  tag: p.project_category || 'Bioacoustic Survey',
   collaboration: p.organization || 'IISER Tirupati Bird Lab',
   description: String(p.description || '').replace(/^<!--PRIVATE-->\s*/, ''),
   image: p.image_url || '',
@@ -86,9 +95,36 @@ const mapDbSiteToItem = (s: any): SiteItem => {
 export default function PamAdminPage() {
   const { currentRole, currentUser, canManageProject } = useRole();
 
-  // Active Tab: 'upload' | 'projects' | 'shapefiles' | 'species' | 'detections'
-  const [activeTab, setActiveTab] = useState<'upload' | 'projects' | 'shapefiles' | 'species' | 'detections'>('upload');
+  // Active Tab: 'upload' | 'projects' | 'shapefiles' | 'species' | 'detections' | 'notifications' | 'recycle_bin'
+  const [activeTab, setActiveTab] = useState<'upload' | 'projects' | 'shapefiles' | 'species' | 'detections' | 'notifications' | 'recycle_bin'>('upload');
   const [successMsg, setSuccessMsg] = useState('');
+  const [isNavHovered, setIsNavHovered] = useState(false);
+  const [isNavPinned, setIsNavPinned] = useState(false);
+  const navHoverTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  const handleNavMouseEnter = () => {
+    if (navHoverTimeoutRef.current) {
+      clearTimeout(navHoverTimeoutRef.current);
+      navHoverTimeoutRef.current = null;
+    }
+    setIsNavHovered(true);
+  };
+
+  const handleNavMouseLeave = () => {
+    if (navHoverTimeoutRef.current) {
+      clearTimeout(navHoverTimeoutRef.current);
+    }
+    navHoverTimeoutRef.current = setTimeout(() => {
+      setIsNavHovered(false);
+    }, 120);
+  };
+  
+  // Notifications & Recycle Bin States
+  const [notificationsList, setNotificationsList] = useState<any[]>([]);
+  const [isNotificationsLoading, setIsNotificationsLoading] = useState(false);
+  const [recycleBinList, setRecycleBinList] = useState<any[]>([]);
+  const [isRecycleBinLoading, setIsRecycleBinLoading] = useState(false);
+  const [restoringBinId, setRestoringBinId] = useState<string | null>(null);
   
   // Loading states for data ingestion
   const [isUploading, setIsUploading] = useState(false);
@@ -907,7 +943,10 @@ export default function PamAdminPage() {
   // Form: Create New Project
   const [newProjId, setNewProjId] = useState('');
   const [newProjTitle, setNewProjTitle] = useState('');
-  const [newProjCategory, setNewProjCategory] = useState<'PAM' | 'Lantana'>('PAM');
+  const [newProjCategory, setNewProjCategory] = useState<'PAM' | 'Lantana' | 'Live'>('PAM'); // Type of Dashboard
+  const [newProjDomain, setNewProjDomain] = useState<string>('restoration'); // Type of Project
+  const [customProjDomain, setCustomProjDomain] = useState<string>(''); // Custom Type of Project
+  const [newProjDefaultConf, setNewProjDefaultConf] = useState<number>(0.7);
   const [newProjTag, setNewProjTag] = useState('');
   const [newProjCollab, setNewProjCollab] = useState('');
   const [newProjDesc, setNewProjDesc] = useState('');
@@ -921,7 +960,9 @@ export default function PamAdminPage() {
   const [editProjDesc, setEditProjDesc] = useState('');
   const [editProjCollab, setEditProjCollab] = useState('');
   const [editProjImage, setEditProjImage] = useState('');
-  const [editProjType, setEditProjType] = useState('PAM');
+  const [editProjType, setEditProjType] = useState('PAM'); // Type of Dashboard
+  const [editProjCategory, setEditProjCategory] = useState('restoration'); // Type of Project
+  const [editCustomProjCategory, setEditCustomProjCategory] = useState(''); // Custom Type of Project
   const [editProjPublic, setEditProjPublic] = useState<boolean>(true);
   const [editProjShapefile, setEditProjShapefile] = useState<ParsedShapefileResult | null>(null);
   const [visibilityTargetProjId, setVisibilityTargetProjId] = useState<string>('');
@@ -981,6 +1022,16 @@ export default function PamAdminPage() {
       setSelectedUploadRecorderId('Rec_01');
     }
   }, [selectedUploadSiteId, selectedUploadProjId, selectedUploadProjectType, sitesList, lantanaSitesList]);
+
+  useEffect(() => {
+    loadNotifications();
+    if (currentRole === 'Admin') loadRecycleBin();
+  }, [currentRole]);
+
+  useEffect(() => {
+    if (activeTab === 'notifications') loadNotifications();
+    if (activeTab === 'recycle_bin') loadRecycleBin();
+  }, [activeTab]);
 
   // Helper function to get filtered sites based on project type and selected project
   const getFilteredSites = () => {
@@ -1360,7 +1411,11 @@ export default function PamAdminPage() {
               try {
                 await apiFetch('/api/db/detections', {
                   method: 'POST',
-                  body: JSON.stringify({ table: targetTable, records: chunk })
+                  body: JSON.stringify({
+                    project_id: selectedUploadProjId,
+                    table: targetTable,
+                    records: chunk
+                  })
                 }, currentUser);
                 totalInserted += chunk.length;
               } catch (err: any) {
@@ -1395,12 +1450,16 @@ export default function PamAdminPage() {
     if (!newProjId || !newProjTitle) return;
 
     const projectId = newProjId.trim().toLowerCase().replace(/\s+/g, '-');
+    const effectiveCategory = (newProjDomain === 'custom' ? customProjDomain.trim() : newProjDomain) || 'long-term observatory';
     const newProj = {
       id: projectId,
       name: newProjTitle,
+      title: newProjTitle,
       description: newProjDesc || 'Project details pending data updates.',
       organization: newProjCollab || 'IISER Tirupati Bird Lab',
-      project_type: newProjCategory === 'Lantana' ? 'Lantana' : 'PAM',
+      project_type: newProjCategory,
+      project_category: effectiveCategory,
+      default_confidence: Number(newProjDefaultConf),
       public_visible: newProjPublic,
       stations_count: 0,
       species_count: 0,
@@ -1478,6 +1537,8 @@ export default function PamAdminPage() {
     e.preventDefault();
     if (!editingProj) return;
 
+    const effectiveEditCategory = (editProjCategory === 'custom' ? editCustomProjCategory.trim() : editProjCategory) || 'long-term observatory';
+
     try {
       await apiFetch('/api/db/projects', {
         method: 'PUT',
@@ -1485,6 +1546,7 @@ export default function PamAdminPage() {
           id: editingProj.id,
           name: editProjTitle,
           project_type: editProjType,
+          project_category: effectiveEditCategory,
           description: editProjDesc,
           organization: editProjCollab,
           image_url: editProjImage || null,
@@ -1500,6 +1562,7 @@ export default function PamAdminPage() {
       ...p,
       title: editProjTitle,
       type: editProjType,
+      projectCategory: effectiveEditCategory,
       description: editProjDesc,
       collaboration: editProjCollab,
       image: editProjImage || p.image,
@@ -1686,28 +1749,25 @@ export default function PamAdminPage() {
   };
 
   const handleDeleteSite = async (site: SiteItem) => {
-    if (currentRole !== 'Admin') {
-      alert('Only administrators can delete sites.');
-      return;
-    }
-    if (!confirm(`Are you sure you want to delete site "${site.name}"? This will permanently delete this site and ALL of its associated detections from the database.`)) {
-      return;
-    }
-    const isLantana = site.source === 'Lantana';
-    const table = isLantana ? 'lantana_sites' : 'sites';
+    const isManager = currentRole === 'Project Manager';
+    const confirmPrompt = isManager
+      ? `Submit a deletion request for site "${site.name}" to the Administrator for approval?`
+      : `Move site "${site.name}" and all associated detections to Recycle Bin? (Retained safely for 30 days).`;
+
+    if (!confirm(confirmPrompt)) return;
+
     try {
-      await apiFetch(`/api/db/sites?table=${table}&id=${site.id}`, { method: 'DELETE' }, currentUser);
+      const res = await apiFetch(`/api/db/sites?id=${site.id}`, { method: 'DELETE' }, currentUser);
+      if (res?.pendingApproval) {
+        showNotification(`Deletion request for site "${site.name}" submitted to Administrator for approval.`);
+      } else {
+        setSitesList(prev => prev.filter(s => s.id !== site.id));
+        setlantanaSitesList(prev => prev.filter(s => s.id !== site.id));
+        showNotification(`Site "${site.name}" moved to Recycle Bin (30-day retention).`);
+      }
     } catch (err: any) {
       alert('Error deleting site: ' + err.message);
-      return;
     }
-
-    if (isLantana) {
-      setlantanaSitesList(prev => prev.filter(s => s.id !== site.id));
-    } else {
-      setSitesList(prev => prev.filter(s => s.id !== site.id));
-    }
-    showNotification(`Site "${site.name}" and all associated detections were permanently deleted.`);
   };
 
   const handleEditSite = async (e: React.FormEvent) => {
@@ -1775,28 +1835,100 @@ export default function PamAdminPage() {
   };
 
   const handleDeleteProject = async (projectId: string) => {
-    if (currentRole !== 'Admin') {
-      alert('Only admins can delete projects.');
-      return;
-    }
-    if (confirm(`Are you sure you want to delete project "${projectId}"? This will remove all associated sites and detections.`)) {
-      const project = projectsList.find(p => p.id === projectId);
-      const isLantana = project?.type === 'Lantana';
+    const isManager = currentRole === 'Project Manager';
+    const confirmPrompt = isManager
+      ? `Submit a deletion request for project "${projectId}" to the Administrator for approval?`
+      : `Move project "${projectId}" to Recycle Bin? (All associated sites and detections will be preserved in Recycle Bin for 30 days).`;
 
-      try {
-        await apiFetch(`/api/db/projects?id=${projectId}`, { method: 'DELETE' }, currentUser);
-      } catch (err: any) {
-        alert('Error deleting project: ' + err.message);
-        return;
-      }
+    if (!confirm(confirmPrompt)) return;
 
-      setProjectsList(prev => prev.filter(p => p.id !== projectId));
-      if (isLantana) {
-        setlantanaSitesList(prev => prev.filter(s => s.project_id !== projectId && !String(s.id).startsWith(`${projectId}_`)));
+    try {
+      const res = await apiFetch(`/api/db/projects?id=${projectId}`, { method: 'DELETE' }, currentUser);
+      if (res?.pendingApproval) {
+        showNotification(`Deletion request submitted to Administrator for approval.`);
       } else {
-        setSitesList(prev => prev.filter(s => s.projectId !== projectId));
+        setProjectsList(prev => prev.filter(p => p.id !== projectId));
+        showNotification(`Project "${projectId}" moved to Recycle Bin (30-day retention).`);
       }
-      showNotification('Project and all associated data deleted.');
+    } catch (err: any) {
+      alert('Error deleting project: ' + err.message);
+    }
+  };
+
+  const loadNotifications = async () => {
+    setIsNotificationsLoading(true);
+    try {
+      const res = await apiFetch('/api/db/notifications', {}, currentUser);
+      if (res && Array.isArray(res.notifications)) {
+        setNotificationsList(res.notifications);
+      }
+    } catch (err) {
+      console.error('Failed to load notifications:', err);
+    } finally {
+      setIsNotificationsLoading(false);
+    }
+  };
+
+  const handleResolveNotification = async (notifId: number, approve: boolean) => {
+    try {
+      const res = await apiFetch('/api/db/notifications', {
+        method: 'POST',
+        body: JSON.stringify({ id: notifId, approve })
+      }, currentUser);
+      showNotification(res?.message || (approve ? 'Request approved and moved to Recycle Bin.' : 'Request rejected.'));
+      await loadNotifications();
+      await loadRecycleBin();
+    } catch (err: any) {
+      alert('Error resolving request: ' + err.message);
+    }
+  };
+
+  const handleDismissNotification = async (notifId: number) => {
+    try {
+      await apiFetch(`/api/db/notifications?id=${notifId}`, { method: 'DELETE' }, currentUser);
+      setNotificationsList(prev => prev.filter(n => n.id !== notifId));
+      showNotification('Notification dismissed from view.');
+    } catch (err: any) {
+      alert('Error dismissing notification: ' + err.message);
+    }
+  };
+
+  const loadRecycleBin = async () => {
+    if (currentRole !== 'Admin') return;
+    setIsRecycleBinLoading(true);
+    try {
+      const res = await apiFetch('/api/db/recycle-bin', {}, currentUser);
+      if (res && Array.isArray(res.items)) {
+        setRecycleBinList(res.items);
+      }
+    } catch (err) {
+      console.error('Failed to load recycle bin:', err);
+    } finally {
+      setIsRecycleBinLoading(false);
+    }
+  };
+
+  const handleRestoreBinItem = async (binId: string) => {
+    if (currentRole !== 'Admin') return;
+    setRestoringBinId(binId);
+    try {
+      const res = await apiFetch('/api/db/recycle-bin', {
+        method: 'POST',
+        body: JSON.stringify({ bin_id: binId })
+      }, currentUser);
+      showNotification(res?.message || 'Item restored successfully from Recycle Bin!');
+      await loadRecycleBin();
+      await loadNotifications();
+      const [{ data: projs }, { data: sitesData }] = await Promise.all([
+        supabase.from('projects').select('*').order('created_at', { ascending: false }),
+        supabase.from('sites').select('*').order('created_at', { ascending: false })
+      ]);
+      if (projs) setProjectsList(projs.map(mapDbProjectToItem));
+      if (sitesData) setSitesList(sitesData.map(mapDbSiteToItem));
+    } catch (err: any) {
+      alert('Error restoring item: ' + err.message);
+    } finally {
+      setRestoringBinId(null);
     }
   };
 
@@ -2266,190 +2398,215 @@ export default function PamAdminPage() {
     );
   };
 
-  return (
-    <div className="space-y-6 pb-12 font-sans">
-      {/* Centralized Admin Console Switcher */}
-      <AdminNavTabs />
+  const navItems = useMemo(() => [
+    {
+      id: 'upload',
+      label: 'Batch CSV Ingestion',
+      icon: Upload,
+      badge: null,
+    },
+    {
+      id: 'projects',
+      label: 'Projects & Sites',
+      icon: FolderPlus,
+      badge: projectsList.length > 0 ? projectsList.length : null,
+      badgeColor: 'bg-emerald-100 text-emerald-800 border border-emerald-200',
+    },
+    {
+      id: 'shapefiles',
+      label: 'Project Shapefiles',
+      icon: Layers,
+      badge: shapefilesList.length > 0 ? shapefilesList.length : null,
+      badgeColor: 'bg-slate-100 text-slate-700 border border-slate-200',
+    },
+    {
+      id: 'species',
+      label: 'Species Catalog',
+      icon: Bird,
+      badge: null,
+    },
+    {
+      id: 'detections',
+      label: 'Detections Audit',
+      icon: Database,
+      badge: null,
+    },
+    {
+      id: 'notifications',
+      label: 'Notifications & Audit',
+      icon: Bell,
+      badge: notificationsList.filter(n => n.status === 'pending').length > 0 
+        ? notificationsList.filter(n => n.status === 'pending').length 
+        : null,
+      badgeColor: 'bg-rose-600 text-white animate-pulse',
+    },
+    ...(currentRole === 'Admin' ? [{
+      id: 'recycle_bin',
+      label: 'Recycle Bin (30d)',
+      icon: Trash2,
+      badge: recycleBinList.length > 0 ? recycleBinList.length : null,
+      badgeColor: 'bg-amber-500 text-slate-950 font-bold',
+    }] : []),
+  ], [projectsList.length, shapefilesList.length, notificationsList, recycleBinList.length, currentRole]);
 
-      {/* Header Banner */}
-      <div className="p-6 md:p-8 rounded-2xl bg-[#ffffff] border border-[#dde1dc] flex flex-col md:flex-row md:items-center justify-between gap-6 shadow-xs">
-        <div className="space-y-2">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#f5f6f4] border border-[#dde1dc] text-[#1f4d3a] font-mono font-medium text-xs">
-            <Database className="w-3.5 h-3.5" />
+  return (
+    <div className="space-y-5 pb-12 font-sans">
+      {/* Header Banner - Compact & Clean */}
+      <div className="px-5 py-4 rounded-xl bg-[#ffffff] border border-[#dde1dc] shadow-2xs">
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#f5f6f4] border border-[#dde1dc] text-[#1f4d3a] font-mono font-bold text-[10px]">
+            <Database className="w-3 h-3" />
             <span>INSTITUTIONAL ADMINISTRATION</span>
           </div>
-          <h1 className="text-2xl md:text-3xl font-serif font-semibold tracking-tight text-[#1a1f1c]">
+          <h1 className="text-lg md:text-xl font-serif font-bold tracking-tight text-[#1a1f1c]">
             Admin Console
           </h1>
-          <p className="text-[#5a635d] text-sm max-w-xl leading-relaxed">
+          <p className="text-[#5a635d] text-xs max-w-3xl leading-relaxed">
             Ingest batch BirdNET CSV detection sheets, parse SD card archives, manage survey projects, register site coordinates, and curate species ecological records.
           </p>
         </div>
       </div>
 
-      {/* Project Access Control: Choose Existing Project as Public or Private */}
-      {projectsList.length > 0 && (
-        <div className="p-5 md:p-6 rounded-2xl bg-[#ffffff] border border-[#dde1dc] shadow-xs space-y-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-[#dde1dc] pb-3">
-            <div className="space-y-0.5">
-              <div className="flex items-center gap-2">
-                <Globe className="w-4 h-4 text-[#1f4d3a]" />
-                <h2 className="text-sm md:text-base font-serif font-bold text-[#1a1f1c]">
-                  Project Visibility Control (Public vs. Private)
-                </h2>
-              </div>
-              <p className="text-xs text-[#5a635d]">
-                Select any existing project to set it as <strong>Public</strong> (visible to everyone) or <strong>Private</strong> (visible only to Admin and assigned Project/Site Managers).
-              </p>
-            </div>
-            <span className="text-[11px] font-mono font-bold px-2.5 py-1 rounded-full bg-[#eaf3ee] text-[#1f4d3a] border border-[#b8dbc8] self-start md:self-auto">
-              {projectsList.filter(p => p.publicVisible).length} Public &bull; {projectsList.filter(p => !p.publicVisible).length} Private
-            </span>
-          </div>
+      {/* Mobile Horizontal Tabs (< lg) */}
+      <div className="lg:hidden flex border-b border-[#dde1dc] gap-2 overflow-x-auto text-xs font-medium pb-2 scrollbar-none">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const isActive = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              onClick={() => setActiveTab(item.id as any)}
+              className={`pb-2.5 px-3.5 flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
+                isActive
+                  ? 'border-[#1f4d3a] text-[#1f4d3a] font-semibold'
+                  : 'border-transparent text-[#5a635d] hover:text-[#1a1f1c]'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              <span>{item.label}</span>
+              {item.badge !== null && (
+                <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                  isActive ? 'bg-[#1f4d3a] text-white' : item.badgeColor || 'bg-slate-100 text-slate-700'
+                }`}>
+                  {item.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-            {projectsList.map((proj) => {
-              const isPub = proj.publicVisible !== false;
+      {/* Main Workspace: Left Supabase-Style Hover-Expandable Rail + Right Tab Content */}
+      <div className="flex items-start gap-6 relative min-h-[600px]">
+        {/* Left Side Supabase-Style Hover-Expandable Rail (desktop only) */}
+        <aside
+          className={`hidden lg:block shrink-0 sticky top-20 z-30 transition-all duration-200 ${
+            isNavPinned ? 'w-64' : 'w-16'
+          }`}
+        >
+          <div
+            onMouseEnter={handleNavMouseEnter}
+            onMouseLeave={handleNavMouseLeave}
+            className={`bg-[#ffffff] border border-[#dde1dc] rounded-2xl p-2 transition-all duration-200 ease-out flex flex-col gap-1.5 ${
+              isNavPinned
+                ? 'w-64 shadow-xs'
+                : isNavHovered
+                ? 'absolute left-0 top-0 w-64 shadow-xl z-40 bg-white'
+                : 'w-16 shadow-xs overflow-hidden'
+            }`}
+          >
+            {/* Header / Pin Button */}
+            <div className="flex items-center justify-between px-2 h-9 mb-1 border-b border-[#dde1dc]/60 min-h-[36px]">
+              <div
+                className={`text-[10px] font-mono font-bold uppercase tracking-wider text-[#5a635d] transition-all duration-200 overflow-hidden ${
+                  isNavHovered || isNavPinned ? 'opacity-100 max-w-[120px]' : 'opacity-0 max-w-0 pointer-events-none'
+                }`}
+              >
+                Admin Menu
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsNavPinned(!isNavPinned)}
+                className={`p-1.5 rounded-lg text-[#5a635d] hover:text-[#1f4d3a] hover:bg-[#f5f6f4] transition ${
+                  isNavHovered || isNavPinned ? 'ml-auto' : 'mx-auto'
+                }`}
+                title={isNavPinned ? 'Unpin menu (auto-collapse on mouse leave)' : 'Pin menu open'}
+              >
+                {isNavPinned ? (
+                  <PanelLeftClose className="w-4 h-4 text-[#1f4d3a]" />
+                ) : (
+                  <PanelLeftOpen className="w-4 h-4" />
+                )}
+              </button>
+            </div>
+
+            {/* Nav Items */}
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              const isExpanded = isNavHovered || isNavPinned;
+
               return (
-                <div
-                  key={proj.id}
-                  className={`p-4 rounded-xl border transition-all flex flex-col justify-between gap-3 ${
-                    isPub
-                      ? 'bg-[#f8faf8] border-[#b8dbc8]'
-                      : 'bg-amber-50/40 border-amber-200'
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id as any)}
+                  title={!isExpanded ? item.label : undefined}
+                  className={`group relative flex items-center rounded-xl transition-colors font-medium text-xs h-10 w-full overflow-hidden ${
+                    isActive
+                      ? 'bg-[#1f4d3a] text-white shadow-2xs font-semibold'
+                      : 'text-[#5a635d] hover:text-[#1a1f1c] hover:bg-[#f5f6f4]'
                   }`}
                 >
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">
-                        {proj.type || 'PAM'}
-                      </span>
-                      {isPub ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                          <Globe className="w-3 h-3" /> Public
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-100 text-amber-900 border border-amber-300">
-                          <Lock className="w-3 h-3" /> Private
-                        </span>
-                      )}
-                    </div>
-                    <div className="font-bold text-[#1a1f1c] text-xs line-clamp-1" title={proj.title}>
-                      {proj.title}
-                    </div>
-                    <div className="text-[11px] text-[#5a635d]">
-                      {isPub
-                        ? 'Everyone (including public visitors) can view this project.'
-                        : 'Only Admin & assigned Project/Site Managers can view this project.'}
-                    </div>
+                  <div className="w-10 h-10 flex items-center justify-center shrink-0">
+                    <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-[#5a635d] group-hover:text-[#1f4d3a]'}`} />
+                  </div>
+                  
+                  <div
+                    className={`transition-all duration-200 overflow-hidden flex-1 text-left ${
+                      isExpanded ? 'opacity-100 max-w-[180px] pr-2' : 'opacity-0 max-w-0 pointer-events-none'
+                    }`}
+                  >
+                    <span className="whitespace-nowrap truncate block font-sans">
+                      {item.label}
+                    </span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200/70">
-                    <button
-                      type="button"
-                      disabled={isUpdatingVisibility || isPub}
-                      onClick={() => handleToggleProjectVisibility(proj, true)}
-                      className={`py-1.5 px-2.5 rounded-lg font-bold text-[11px] flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                        isPub
-                          ? 'bg-[#1f4d3a] text-white shadow-2xs cursor-default'
-                          : 'bg-white hover:bg-emerald-50 text-slate-700 border border-slate-200'
-                      }`}
-                    >
-                      <Globe className="w-3 h-3" />
-                      <span>Public</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isUpdatingVisibility || !isPub}
-                      onClick={() => handleToggleProjectVisibility(proj, false)}
-                      className={`py-1.5 px-2.5 rounded-lg font-bold text-[11px] flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                        !isPub
-                          ? 'bg-amber-600 text-white shadow-2xs cursor-default'
-                          : 'bg-white hover:bg-amber-50 text-slate-700 border border-slate-200'
-                      }`}
-                    >
-                      <Lock className="w-3 h-3" />
-                      <span>Private</span>
-                    </button>
-                  </div>
-                </div>
+                  {/* Badge */}
+                  {item.badge !== null && (
+                    <div className="shrink-0 mr-1.5">
+                      {isExpanded ? (
+                        <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                          isActive ? 'bg-white/20 text-white' : item.badgeColor || 'bg-[#f5f6f4] text-[#5a635d] border border-[#dde1dc]'
+                        }`}>
+                          {item.badge}
+                        </span>
+                      ) : (
+                        <span className={`w-2 h-2 rounded-full block ${
+                          item.badgeColor ? 'bg-rose-500 animate-pulse' : 'bg-[#1f4d3a]'
+                        }`} />
+                      )}
+                    </div>
+                  )}
+                </button>
               );
             })}
           </div>
-        </div>
-      )}
+        </aside>
 
-      {/* Admin Navigation Tabs */}
-      <div className="flex border-b border-[#dde1dc] gap-2 overflow-x-auto text-xs font-medium">
-        <button
-          onClick={() => setActiveTab('upload')}
-          className={`pb-3 px-4 flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
-            activeTab === 'upload' 
-              ? 'border-[#1f4d3a] text-[#1f4d3a] font-semibold' 
-              : 'border-transparent text-[#5a635d] hover:text-[#1a1f1c]'
-          }`}
-        >
-          <Upload className="w-4 h-4" /> Batch CSV Ingestion
-        </button>
+        {/* Right Side Content Container */}
+        <div className="flex-1 min-w-0 space-y-4">
+          {/* Top Console Switcher: Located directly above the active tab view */}
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <AdminNavTabs compact />
+          </div>
 
-        <button
-          onClick={() => setActiveTab('projects')}
-          className={`pb-3 px-4 flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
-            activeTab === 'projects' 
-              ? 'border-[#1f4d3a] text-[#1f4d3a] font-semibold' 
-              : 'border-transparent text-[#5a635d] hover:text-[#1a1f1c]'
-          }`}
-        >
-          <FolderPlus className="w-4 h-4" /> Projects &amp; Sites
-        </button>
-
-        <button
-          onClick={() => setActiveTab('shapefiles')}
-          className={`pb-3 px-4 flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
-            activeTab === 'shapefiles' 
-              ? 'border-[#1f4d3a] text-[#1f4d3a] font-semibold' 
-              : 'border-transparent text-[#5a635d] hover:text-[#1a1f1c]'
-          }`}
-        >
-          <Layers className="w-4 h-4" /> Project Shapefiles
-          {shapefilesList.length > 0 && (
-            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
-              activeTab === 'shapefiles' ? 'bg-[#1f4d3a] text-white' : 'bg-slate-100 text-slate-700'
-            }`}>
-              {shapefilesList.length}
-            </span>
+          {successMsg && (
+            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+              <span>{successMsg}</span>
+            </div>
           )}
-        </button>
-
-        <button
-          onClick={() => setActiveTab('species')}
-          className={`pb-3 px-4 flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
-            activeTab === 'species' 
-              ? 'border-[#1f4d3a] text-[#1f4d3a] font-semibold' 
-              : 'border-transparent text-[#5a635d] hover:text-[#1a1f1c]'
-          }`}
-        >
-          <Bird className="w-4 h-4" /> Species Catalog
-        </button>
-
-        <button
-          onClick={() => setActiveTab('detections')}
-          className={`pb-3 px-4 flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
-            activeTab === 'detections' 
-              ? 'border-[#1f4d3a] text-[#1f4d3a] font-semibold' 
-              : 'border-transparent text-[#5a635d] hover:text-[#1a1f1c]'
-          }`}
-        >
-          <Database className="w-4 h-4" /> Detections Audit
-        </button>
-      </div>
-
-      {successMsg && (
-        <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-          <span>{successMsg}</span>
-        </div>
-      )}
 
       {/* TAB 1: Batch Files & Ingestion Engine */}
       {activeTab === 'upload' && (
@@ -2686,16 +2843,49 @@ export default function PamAdminPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
-                  <label className="font-extrabold text-slate-700 block mb-1">Target Dashboard & Category Scope</label>
+                  <label className="font-extrabold text-slate-700 block mb-1">Type of Dashboard</label>
                   <select
                     value={newProjCategory}
-                    onChange={(e) => setNewProjCategory(e.target.value as any)}
+                    onChange={(e) => {
+                      const val = e.target.value as any;
+                      setNewProjCategory(val);
+                      if (val === 'Lantana') {
+                        setNewProjDomain('restoration');
+                        setNewProjDefaultConf(0.7);
+                      } else {
+                        setNewProjDomain('long-term observatory');
+                        setNewProjDefaultConf(0.5);
+                      }
+                    }}
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-slate-900 font-bold focus:outline-none focus:border-emerald-500"
                   >
-                    <option value="PAM">Common PAM Dashboard Project (Visible in /dashboard/common)</option>
-                    <option value="Lantana">Lantana Bioacoustic Survey Project (Visible ONLY in /dashboard/lantana)</option>
+                    <option value="PAM">Common PAM Dashboard</option>
+                    <option value="Lantana">Restoration Dashboard (Lantana)</option>
+                    <option value="Live">Live Real-time Dashboard</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="font-extrabold text-slate-700 block mb-1">Type of Project</label>
+                  <select
+                    value={newProjDomain}
+                    onChange={(e) => {
+                      const dom = e.target.value;
+                      setNewProjDomain(dom);
+                      if (dom === 'restoration') setNewProjDefaultConf(0.7);
+                      else setNewProjDefaultConf(0.5);
+                    }}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-slate-900 font-bold focus:outline-none focus:border-emerald-500"
+                  >
+                    <option value="restoration">Restoration</option>
+                    <option value="long-term observatory">Long-term Observatory</option>
+                    <option value="campus biodiversity">Campus Biodiversity</option>
+                    <option value="wetland monitoring">Wetland / Waterbird Monitoring</option>
+                    <option value="urban observatory">Urban Bird Observatory</option>
+                    <option value="exploratory project">Exploratory Project</option>
+                    <option value="custom">+ Add Custom Project Type...</option>
                   </select>
                 </div>
 
@@ -2707,11 +2897,25 @@ export default function PamAdminPage() {
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-slate-900 font-bold focus:outline-none focus:border-emerald-500"
                   >
                     <option value="public">🌐 Public — Visible to Everyone</option>
-                    <option value="private">🔒 Private — Visible Only to Admin &amp; Assigned Project/Site Managers</option>
+                    <option value="private">🔒 Private — Admin &amp; Assigned Managers Only</option>
                   </select>
                 </div>
 
-                <div className="md:col-span-2">
+                {newProjDomain === 'custom' && (
+                  <div className="md:col-span-3">
+                    <label className="font-extrabold text-emerald-800 block mb-1">Enter Custom Project Type</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Sacred Grove Sanctuary or Forest Canopy Study"
+                      value={customProjDomain}
+                      onChange={(e) => setCustomProjDomain(e.target.value)}
+                      className="w-full bg-emerald-50/50 border-2 border-emerald-300 rounded-xl px-3.5 py-2.5 text-slate-900 font-bold focus:outline-none focus:border-emerald-600"
+                    />
+                  </div>
+                )}
+
+                <div className="md:col-span-3">
                   <label className="font-extrabold text-slate-700 block mb-1">Project Image URL (Optional)</label>
                   <input
                     type="text"
@@ -2773,7 +2977,26 @@ export default function PamAdminPage() {
                       <div className="space-y-1">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-mono text-[10px] font-black uppercase px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300">{p.id}</span>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-mono">{p.type || 'PAM'}</span>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-mono" title="Type of Dashboard">
+                            Dashboard: {p.type === 'Lantana' ? 'Restoration' : p.type === 'Live' ? 'Live' : 'PAM'}
+                          </span>
+                          {(() => {
+                            const cat = p.projectCategory || (p.type === 'Lantana' ? 'restoration' : 'long-term observatory');
+                            const style = getProjectTypeStyle(cat);
+                            return (
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded border font-mono whitespace-nowrap shrink-0 inline-flex items-center leading-none ${style.className}`}
+                                style={{
+                                  backgroundColor: style.bgHex,
+                                  color: style.textHex,
+                                  borderColor: style.borderHex,
+                                }}
+                                title="Type of Project"
+                              >
+                                Type: {formatProjectTypeLabel(cat)}
+                              </span>
+                            );
+                          })()}
                           {p.publicVisible !== false ? (
                             <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
                               <Globe className="w-3 h-3" /> Public
@@ -2807,6 +3030,15 @@ export default function PamAdminPage() {
                             setEditingProj(p);
                             setEditProjTitle(p.title);
                             setEditProjType(p.type || 'PAM');
+                            const domain = p.projectCategory || (p.type === 'Lantana' ? 'restoration' : 'long-term observatory');
+                            const standardDomains = ['restoration', 'long-term observatory', 'campus biodiversity', 'wetland monitoring', 'urban bird observatory', 'exploratory project'];
+                            if (standardDomains.includes(domain.toLowerCase())) {
+                              setEditProjCategory(domain.toLowerCase());
+                              setEditCustomProjCategory('');
+                            } else {
+                              setEditProjCategory('custom');
+                              setEditCustomProjCategory(domain);
+                            }
                             setEditProjDesc(p.description || '');
                             setEditProjCollab(p.collaboration || '');
                             setEditProjImage(p.image || '');
@@ -2988,6 +3220,33 @@ export default function PamAdminPage() {
                       <option key={p.id} value={p.id}>{p.title}</option>
                     ))}
                   </select>
+                  {(() => {
+                    const activeP = projectsList.find(p => p.id === selectedProjectId);
+                    if (!activeP) return null;
+                    return (
+                      <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-mono">
+                          Dashboard: {activeP.type === 'Lantana' ? 'Restoration' : activeP.type === 'Live' ? 'Live' : 'PAM'}
+                        </span>
+                        {(() => {
+                          const cat = activeP.projectCategory || (activeP.type === 'Lantana' ? 'restoration' : 'long-term observatory');
+                          const style = getProjectTypeStyle(cat);
+                          return (
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded border font-mono whitespace-nowrap shrink-0 inline-flex items-center leading-none ${style.className}`}
+                              style={{
+                                backgroundColor: style.bgHex,
+                                color: style.textHex,
+                                borderColor: style.borderHex,
+                              }}
+                            >
+                              Type: {formatProjectTypeLabel(cat)}
+                            </span>
+                          );
+                        })()}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div>
@@ -3355,9 +3614,9 @@ export default function PamAdminPage() {
 
       {/* Edit Project Modal */}
       {editingProj && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white border border-slate-200 rounded-3xl shadow-2xl max-w-md w-full overflow-hidden flex flex-col justify-between text-xs">
-            <div className="p-6 bg-gradient-to-r from-[#022c22] via-[#0f172a] to-[#1e1b4b] text-white relative">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-in fade-in duration-200">
+          <div className="bg-white border border-slate-200 rounded-3xl shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden text-xs my-auto">
+            <div className="p-5 sm:p-6 bg-gradient-to-r from-[#022c22] via-[#0f172a] to-[#1e1b4b] text-white relative shrink-0">
               <button
                 onClick={() => setEditingProj(null)}
                 className="absolute top-4 right-4 p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition"
@@ -3368,7 +3627,7 @@ export default function PamAdminPage() {
               <p className="text-[10px] text-slate-300 font-medium">Modify existing project details and images.</p>
             </div>
 
-            <form onSubmit={handleEditProject} className="p-6 space-y-4">
+            <form onSubmit={handleEditProject} className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1 overscroll-contain">
               <div>
                 <label className="font-extrabold text-slate-700 block mb-1">Project Name</label>
                 <input
@@ -3382,29 +3641,60 @@ export default function PamAdminPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="font-extrabold text-slate-700 block mb-1">Project Network Dashboard</label>
+                  <label className="font-extrabold text-slate-700 block mb-1">Type of Dashboard</label>
                   <select
                     value={editProjType}
                     onChange={(e) => setEditProjType(e.target.value)}
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-slate-900 font-bold focus:outline-none focus:border-indigo-500"
                   >
                     <option value="PAM">Common PAM Dashboard</option>
-                    <option value="Lantana">Lantana Project Dashboard</option>
-                    <option value="Live">Live Detector Dashboard</option>
+                    <option value="Lantana">Restoration Dashboard (Lantana)</option>
+                    <option value="Live">Live Real-time Dashboard</option>
                   </select>
                 </div>
 
                 <div>
-                  <label className="font-extrabold text-slate-700 block mb-1">Visibility Status</label>
+                  <label className="font-extrabold text-slate-700 block mb-1">Type of Project</label>
                   <select
-                    value={editProjPublic ? 'public' : 'private'}
-                    onChange={(e) => setEditProjPublic(e.target.value === 'public')}
+                    value={editProjCategory}
+                    onChange={(e) => setEditProjCategory(e.target.value)}
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-slate-900 font-bold focus:outline-none focus:border-indigo-500"
                   >
-                    <option value="public">🌐 Public (Everyone)</option>
-                    <option value="private">🔒 Private (Admin &amp; Managers)</option>
+                    <option value="restoration">Restoration</option>
+                    <option value="long-term observatory">Long-term Observatory</option>
+                    <option value="campus biodiversity">Campus Biodiversity</option>
+                    <option value="wetland monitoring">Wetland Monitoring</option>
+                    <option value="urban bird observatory">Urban Bird Observatory</option>
+                    <option value="exploratory project">Exploratory Project</option>
+                    <option value="custom">+ Add Custom Project Type...</option>
                   </select>
                 </div>
+              </div>
+
+              {editProjCategory === 'custom' && (
+                <div className="animate-in fade-in duration-150">
+                  <label className="font-extrabold text-slate-700 block mb-1">Specify Custom Project Type</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Grassland Restoration, Marine Ecology, etc."
+                    value={editCustomProjCategory}
+                    onChange={(e) => setEditCustomProjCategory(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-slate-900 font-bold focus:outline-none focus:border-indigo-500"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="font-extrabold text-slate-700 block mb-1">Visibility Status</label>
+                <select
+                  value={editProjPublic ? 'public' : 'private'}
+                  onChange={(e) => setEditProjPublic(e.target.value === 'public')}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-slate-900 font-bold focus:outline-none focus:border-indigo-500"
+                >
+                  <option value="public">🌐 Public (Everyone)</option>
+                  <option value="private">🔒 Private (Admin &amp; Managers)</option>
+                </select>
               </div>
 
               <div>
@@ -3486,7 +3776,7 @@ export default function PamAdminPage() {
                 targetHabitat={editProjType === 'Lantana' ? 'LC' : 'common'}
               />
 
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2 sticky bottom-0 bg-white/95 backdrop-blur-xs py-2 mt-4 shrink-0">
                 <button
                   type="button"
                   onClick={() => setEditingProj(null)}
@@ -3508,9 +3798,9 @@ export default function PamAdminPage() {
 
       {/* Edit Site Modal */}
       {editingSite && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white border border-slate-200 rounded-3xl shadow-2xl max-w-md w-full overflow-hidden flex flex-col justify-between text-xs">
-            <div className="p-6 bg-gradient-to-r from-[#022c22] via-[#0f172a] to-[#1e1b4b] text-white relative">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-in fade-in duration-200">
+          <div className="bg-white border border-slate-200 rounded-3xl shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden text-xs my-auto">
+            <div className="p-5 sm:p-6 bg-gradient-to-r from-[#022c22] via-[#0f172a] to-[#1e1b4b] text-white relative shrink-0">
               <button
                 onClick={() => setEditingSite(null)}
                 className="absolute top-4 right-4 p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition"
@@ -3521,7 +3811,7 @@ export default function PamAdminPage() {
               <p className="text-[10px] text-slate-300 font-medium">Modify site description name, coordinates, and project scope.</p>
             </div>
 
-            <form onSubmit={handleEditSite} className="p-6 space-y-4">
+            <form onSubmit={handleEditSite} className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1 overscroll-contain">
               <div>
                 <label className="font-extrabold text-slate-700 block mb-1">Project Scope</label>
                 <select
@@ -3607,7 +3897,7 @@ export default function PamAdminPage() {
                 }}
               />
 
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2 sticky bottom-0 bg-white/95 backdrop-blur-xs py-2 mt-4 shrink-0">
                 <button
                   type="button"
                   onClick={() => setEditingSite(null)}
@@ -4370,6 +4660,267 @@ export default function PamAdminPage() {
           </div>
         </div>
       )}
+      {/* TAB: Notifications & Audit */}
+      {activeTab === 'notifications' && (
+        <div className="space-y-6">
+          <div className="p-6 md:p-8 rounded-[24px] bg-white border border-slate-200 shadow-sm space-y-6 text-xs font-sans">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+              <div>
+                <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
+                  <Bell className="w-5 h-5 text-indigo-600" /> Notifications &amp; System Audit Log
+                </h3>
+                <p className="text-slate-500 font-medium text-xs mt-0.5">
+                  Review deletion requests from project managers, approved removals, and complete audit history.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={loadNotifications}
+                disabled={isNotificationsLoading}
+                className="px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold flex items-center gap-1.5 transition"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isNotificationsLoading ? 'animate-spin' : ''}`} />
+                <span>Refresh Log</span>
+              </button>
+            </div>
+
+            {/* Pending Requests Section */}
+            <div className="space-y-3">
+              <h4 className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-2">
+                <ShieldAlert className="w-4 h-4 text-amber-500" />
+                <span>Pending Approvals ({notificationsList.filter(n => n.status === 'pending').length})</span>
+              </h4>
+
+              {notificationsList.filter(n => n.status === 'pending').length === 0 ? (
+                <div className="p-6 rounded-2xl bg-emerald-50/60 border border-emerald-200/80 text-emerald-800 flex items-center gap-3">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                  <div>
+                    <span className="font-extrabold block">No pending delete requests</span>
+                    <span className="text-[11px] text-emerald-700">All manager deletion requests have been processed.</span>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-3">
+                  {notificationsList.filter(n => n.status === 'pending').map((notif: any) => (
+                    <div key={notif.id} className="p-5 rounded-2xl bg-amber-50/70 border border-amber-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                      <div className="space-y-1.5">
+                        <div className="flex items-center gap-2">
+                          <span className={`px-2 py-0.5 rounded-md font-mono font-black text-[10px] uppercase ${
+                            notif.entity_type === 'project' ? 'bg-purple-100 text-purple-900 border border-purple-300' : 'bg-blue-100 text-blue-900 border border-blue-300'
+                          }`}>
+                            {notif.entity_type}
+                          </span>
+                          <span className="font-black text-slate-900 text-sm">{notif.title}</span>
+                          <span className="text-[11px] text-slate-500 font-mono">
+                            {new Date(notif.created_at).toLocaleString()}
+                          </span>
+                        </div>
+                        <div className="text-slate-700 text-xs">
+                          <strong>Requested By:</strong> {notif.requested_by_name || 'Project Manager'} &bull; <strong>Project:</strong> {notif.project_id || 'N/A'}
+                        </div>
+                        {notif.message && (
+                          <div className="text-slate-600 text-[11px] bg-white/80 p-2 rounded-lg border border-amber-200/60">
+                            <strong>Reason:</strong> {notif.message}
+                          </div>
+                        )}
+                      </div>
+
+                      {currentRole === 'Admin' ? (
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleResolveNotification(notif.id, true)}
+                            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-xs flex items-center gap-1.5 transition"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Approve Deletion</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleResolveNotification(notif.id, false)}
+                            className="px-4 py-2 rounded-xl bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 font-extrabold text-xs transition"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                            <span>Reject</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-amber-800 font-bold text-xs bg-amber-100 px-3 py-1 rounded-lg">
+                          Awaiting Administrator Approval
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Audit History Log */}
+            <div className="space-y-3 pt-6 border-t border-slate-100">
+              <h4 className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-2">
+                <Clock className="w-4 h-4 text-slate-500" />
+                <span>Audit Trail &amp; Activity Log</span>
+              </h4>
+
+              <div className="overflow-x-auto border border-slate-200 rounded-2xl">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 text-slate-600 text-[11px] font-black uppercase border-b border-slate-200">
+                      <th className="p-3">Timestamp</th>
+                      <th className="p-3">Event Type</th>
+                      <th className="p-3">Title / Target</th>
+                      <th className="p-3">Project</th>
+                      <th className="p-3">Initiated By</th>
+                      <th className="p-3">Status</th>
+                      <th className="p-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 font-mono text-[11px]">
+                    {notificationsList.filter(n => n.status !== 'pending').length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="p-8 text-center text-slate-400 font-sans">
+                          No audit activity recorded yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      notificationsList.filter(n => n.status !== 'pending').map((notif: any) => (
+                        <tr key={notif.id} className="hover:bg-slate-50/70 transition">
+                          <td className="p-3 text-slate-500">{new Date(notif.created_at).toLocaleString()}</td>
+                          <td className="p-3 font-bold text-slate-800">{notif.kind}</td>
+                          <td className="p-3 text-slate-900 font-sans font-bold">{notif.title}</td>
+                          <td className="p-3 text-slate-600 font-sans">{notif.project_id || '-'}</td>
+                          <td className="p-3 text-slate-700 font-sans">{notif.requested_by_name || '-'}</td>
+                          <td className="p-3">
+                            <span className={`px-2 py-0.5 rounded font-bold text-[10px] uppercase ${
+                              notif.status === 'approved' ? 'bg-emerald-100 text-emerald-800' :
+                              notif.status === 'rejected' ? 'bg-rose-100 text-rose-800' :
+                              'bg-slate-100 text-slate-700'
+                            }`}>
+                              {notif.status}
+                            </span>
+                          </td>
+                          <td className="p-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => handleDismissNotification(notif.id)}
+                              className="text-slate-400 hover:text-rose-600 font-sans font-bold text-[11px] hover:underline"
+                              title="Dismiss from UI view (retains in database audit log)"
+                            >
+                              Dismiss
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB: Recycle Bin (Admin Only) */}
+      {activeTab === 'recycle_bin' && currentRole === 'Admin' && (
+        <div className="space-y-6">
+          <div className="p-6 md:p-8 rounded-[24px] bg-white border border-slate-200 shadow-sm space-y-6 text-xs font-sans">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+              <div>
+                <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
+                  <Trash2 className="w-5 h-5 text-rose-600" /> Recycle Bin (30-Day Safe Retention)
+                </h3>
+                <p className="text-slate-500 font-medium text-xs mt-0.5">
+                  Deleted projects, sites, and detections are securely held in the database trash schema for 30 days before permanent automated deletion.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={loadRecycleBin}
+                disabled={isRecycleBinLoading}
+                className="px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold flex items-center gap-1.5 transition"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isRecycleBinLoading ? 'animate-spin' : ''}`} />
+                <span>Refresh Bin</span>
+              </button>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-300/40 text-amber-900 text-xs flex items-center gap-3">
+              <Clock className="w-5 h-5 text-amber-600 shrink-0" />
+              <div>
+                <span className="font-extrabold block">Automatic 30-Day Purge Policy</span>
+                <span className="text-[11px] text-amber-800">
+                  Items in the recycle bin can be restored at any time within 30 days of deletion. When restored, all detections and original metadata are seamlessly reinstated.
+                </span>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto border border-slate-200 rounded-2xl">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 text-slate-600 text-[11px] font-black uppercase border-b border-slate-200">
+                    <th className="p-3">Entity Type</th>
+                    <th className="p-3">Title / Target</th>
+                    <th className="p-3">Project</th>
+                    <th className="p-3">Records / Rows</th>
+                    <th className="p-3">Deleted By</th>
+                    <th className="p-3">Deleted At</th>
+                    <th className="p-3">Retention Window</th>
+                    <th className="p-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 font-mono text-[11px]">
+                  {recycleBinList.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="p-8 text-center text-slate-400 font-sans">
+                        Recycle Bin is empty. No deleted items currently held in retention.
+                      </td>
+                    </tr>
+                  ) : (
+                    recycleBinList.map((item: any) => (
+                      <tr key={item.id} className="hover:bg-slate-50/70 transition">
+                        <td className="p-3 font-bold">
+                          <span className={`px-2 py-0.5 rounded font-mono font-black text-[10px] uppercase ${
+                            item.entity_type === 'project' ? 'bg-purple-100 text-purple-900 border border-purple-200' :
+                            item.entity_type === 'site' ? 'bg-blue-100 text-blue-900 border border-blue-200' :
+                            'bg-slate-100 text-slate-900 border border-slate-200'
+                          }`}>
+                            {item.entity_type}
+                          </span>
+                        </td>
+                        <td className="p-3 font-sans font-bold text-slate-900">{item.title || item.entity_id}</td>
+                        <td className="p-3 font-sans text-slate-700">{item.project_id || '-'}</td>
+                        <td className="p-3 text-slate-600">{item.row_count || 0}</td>
+                        <td className="p-3 font-sans text-slate-700">{item.deleted_by_name || '-'}</td>
+                        <td className="p-3 text-slate-500">{new Date(item.deleted_at).toLocaleString()}</td>
+                        <td className="p-3">
+                          <span className={`px-2 py-0.5 rounded font-mono font-bold text-[10px] ${
+                            item.days_left <= 5 ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                          }`}>
+                            {item.days_left} {item.days_left === 1 ? 'day' : 'days'} left
+                          </span>
+                        </td>
+                        <td className="p-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => handleRestoreBinItem(item.id)}
+                            disabled={restoringBinId === item.id}
+                            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-sans font-bold text-xs flex items-center gap-1.5 transition ml-auto shadow-xs"
+                          >
+                            <RotateCcw className={`w-3.5 h-3.5 ${restoringBinId === item.id ? 'animate-spin' : ''}`} />
+                            <span>{restoringBinId === item.id ? 'Restoring...' : 'Restore'}</span>
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+        </div>
+      </div>
     </div>
   );
 }

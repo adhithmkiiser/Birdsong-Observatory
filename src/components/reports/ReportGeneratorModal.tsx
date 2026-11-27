@@ -176,6 +176,18 @@ export function ReportGeneratorModal({
     return allUnifiedSites.filter(s => s.project_id === projectId);
   }, [allUnifiedSites, projectId]);
 
+  const uniqueSites = useMemo(() => {
+    const map = new Map<string, any>();
+    availableSites.forEach((s: any) => {
+      const name = String(s.name || '').trim();
+      if (!name) return;
+      if (!map.has(name)) {
+        map.set(name, s);
+      }
+    });
+    return Array.from(map.values()).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  }, [availableSites]);
+
   if (!isOpen) return null;
 
   if (!canAccessReports) {
@@ -391,7 +403,7 @@ export function ReportGeneratorModal({
 
               <div>
                 <label className="text-[11px] font-medium text-slate-600 block mb-1">
-                  Site / Station Scope ({availableSites.length} Available)
+                  Site / Station Scope ({uniqueSites.length} Available)
                 </label>
                 <select
                   value={siteId}
@@ -399,9 +411,9 @@ export function ReportGeneratorModal({
                   className="w-full bg-[#fafbfa] border border-[#dde1dc] rounded-xl px-3 py-2 font-medium text-slate-800 focus:outline-none focus:border-[#1f4d3a]"
                 >
                   {currentRole !== 'Site Manager' && (
-                    <option value="ALL_SITES">All Stations in Scope ({availableSites.length} Sites)</option>
+                    <option value="ALL_SITES">All Stations in Scope ({uniqueSites.length} Sites)</option>
                   )}
-                  {availableSites.map((s) => (
+                  {uniqueSites.map((s) => (
                     <option key={s.id} value={s.id}>{s.name}</option>
                   ))}
                 </select>

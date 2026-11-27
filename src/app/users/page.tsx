@@ -265,25 +265,26 @@ export default function UserManagementPage() {
   }
 
   return (
-    <div className="space-y-6 pb-16 font-sans">
-      {/* Centralized Admin Console Switcher */}
-      <AdminNavTabs />
-      
-      {/* Header Banner */}
-      <div className="p-6 md:p-8 rounded-2xl bg-[#ffffff] border border-[#dde1dc] flex flex-col md:flex-row md:items-center justify-between gap-6 shadow-xs">
-        <div className="space-y-2">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#f5f6f4] border border-[#dde1dc] text-[#1f4d3a] font-mono font-medium text-xs">
-            <Users className="w-3.5 h-3.5" />
+    <div className="space-y-5 pb-16 font-sans">
+      {/* Header Banner - Compact & Clean */}
+      <div className="px-5 py-4 rounded-xl bg-[#ffffff] border border-[#dde1dc] shadow-2xs">
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#f5f6f4] border border-[#dde1dc] text-[#1f4d3a] font-mono font-bold text-[10px]">
+            <Users className="w-3 h-3" />
             <span>INSTITUTIONAL GOVERNANCE</span>
           </div>
-          <h1 className="text-2xl md:text-3xl font-serif font-semibold tracking-tight text-[#1a1f1c]">
+          <h1 className="text-lg md:text-xl font-serif font-bold tracking-tight text-[#1a1f1c]">
             User Auditing &amp; Permissions
           </h1>
-          <p className="text-[#5a635d] text-sm max-w-xl leading-relaxed">
+          <p className="text-[#5a635d] text-xs max-w-3xl leading-relaxed">
             Create user accounts, audit login credentials, manage organizational affiliations, and configure project access permissions (PAM Only, Live Only, or Both).
           </p>
         </div>
+      </div>
 
+      {/* Top Controls: Console Switcher on left, Action on right */}
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <AdminNavTabs compact />
         <button
           onClick={() => {
             setFormName('');
@@ -295,9 +296,9 @@ export default function UserManagementPage() {
             setFormAssignedSites([]);
             setIsCreateOpen(true);
           }}
-          className="px-5 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow-lg shadow-emerald-500/20 transition flex items-center gap-2 self-start md:self-auto"
+          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition flex items-center gap-1.5 cursor-pointer"
         >
-          <UserPlus className="w-4 h-4" />
+          <UserPlus className="w-3.5 h-3.5" />
           <span>+ Create User Account</span>
         </button>
       </div>

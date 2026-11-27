@@ -10,6 +10,7 @@ const ReactECharts = dynamic(() => import('echarts-for-react'), { ssr: false });
 const LantanaMap = dynamic(() => import('@/components/map/LantanaMap'), { ssr: false });
 import AnalysisCharts, { AnalysisChartsHandle } from './AnalysisCharts';
 import DashboardLoader from '@/components/ui/DashboardLoader';
+import { getProjectTypeStyle, formatProjectTypeLabel } from '@/lib/projectCategory';
 
 import { 
   LayoutDashboard, 
@@ -1141,10 +1142,34 @@ export default function LantanaDashboardPage() {
           {/* Filter Controls Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="flex flex-col gap-1">
-              <label className="filter-label">Lantana Project</label>
+              <div className="flex items-center gap-2 whitespace-nowrap min-w-0">
+                <label className="filter-label !mb-0 shrink-0 whitespace-nowrap">Lantana Project</label>
+                {(() => {
+                  const currP = projectsList.find((p: any) => p.id === selectedProjectId);
+                  if (!currP) return null;
+                  const cat = currP.project_category || 'restoration';
+                  const style = getProjectTypeStyle(cat);
+                  return (
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border whitespace-nowrap shrink-0 inline-flex items-center leading-none ${style.className}`}
+                      style={{
+                        backgroundColor: style.bgHex,
+                        color: style.textHex,
+                        borderColor: style.borderHex,
+                      }}
+                    >
+                      {formatProjectTypeLabel(cat)}
+                    </span>
+                  );
+                })()}
+              </div>
               <select className="select-input" value={selectedProjectId} onChange={e => setSelectedProjectId(e.target.value)}>
                 <option value="ALL_LANTANA">All Lantana Projects</option>
-                {projectsList.map((p: any) => <option key={p.id} value={p.id}>{p.name || p.title}</option>)}
+                {projectsList.map((p: any) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name || p.title}
+                  </option>
+                ))}
               </select>
             </div>
 

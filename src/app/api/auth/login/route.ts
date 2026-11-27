@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { authGuard, createSessionToken, isSafeEmailLookup } from '@/lib/authGuard';
+import { verifyPassword, hashPassword } from '@/lib/passwordUtils';
 
 // In-memory rate limiter for login attempts (max 8 attempts per 10 minutes per IP/email)
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
@@ -87,11 +88,9 @@ export async function POST(req: NextRequest) {
 
     const dbUser = users[0];
 
-    // Constant-time password verification
-    const expectedPass = String(dbUser.password_hash || '');
-    const bufA = Buffer.from(password);
-    const bufB = Buffer.from(expectedPass);
-    const matches = bufA.length > 0 && bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+    // Constant-time verification supporting scrypt and transparent upgrade from legacy plain-text
+    const storedPass = String(dbUser.password_hash || '');
+    const { matches, needsRehash } = verifyPassword(password, storedPass);
 
     if (!matches) {
       return NextResponse.json({ success: false, message: 'Invalid email or password.' }, { status: 401 });
@@ -104,9 +103,16 @@ export async function POST(req: NextRequest) {
     // Clear rate limit on successful login
     loginAttempts.delete(rateKey);
 
-    // Update last_login timestamp asynchronously
+    // If password was stored in legacy format, transparently upgrade to scrypt hash!
     const nowIso = new Date().toISOString();
-    await supabaseAdmin.from('users').update({ last_login: nowIso }).eq('id', dbUser.id);
+    const updates: any = { last_login: nowIso };
+    if (needsRehash) {
+      const newHash = hashPassword(password);
+      updates.password_hash = newHash;
+      dbUser.password_hash = newHash;
+    }
+
+    await supabaseAdmin.from('users').update(updates).eq('id', dbUser.id);
     dbUser.last_login = nowIso;
 
     const sessionToken = createSessionToken(dbUser);
@@ -128,6 +134,7 @@ export async function POST(req: NextRequest) {
 
     return res;
   } catch (err: any) {
+    console.error('[auth/login] Error:', err);
     return NextResponse.json({ success: false, message: 'Authentication error.' }, { status: 500 });
   }
 }
@@ -144,4 +151,3 @@ export async function DELETE() {
   });
   return res;
 }
-
