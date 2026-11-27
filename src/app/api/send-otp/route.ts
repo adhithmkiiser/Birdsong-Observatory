@@ -22,7 +22,7 @@ export async function POST(request: NextRequest) {
     }
 
     const apiKey = process.env.RESEND_API_KEY;
-    const fromEmail = process.env.FROM_EMAIL || 'BirdSong Observatory <noreply@onboarding.resend.dev>';
+    const fromEmail = process.env.FROM_EMAIL || 'BirdSong Observatory <noreply@contact.birdsongobservatory.in>';
 
     if (!apiKey) {
       return NextResponse.json(

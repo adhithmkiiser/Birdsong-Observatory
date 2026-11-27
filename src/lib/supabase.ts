@@ -1,7 +1,16 @@
 import { createClient } from '@supabase/supabase-js';
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://140.245.237.11.sslip.io';
-const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiZGFzaGJvYXJkX3JvIiwiaXNzIjoiYmlyZHNvbmctYXV0aCIsImlhdCI6MTc5NTc0OTg4NywiZXhwIjoyMTExMTA5ODg3fQ.jrwG3-FnlvzFTAddY_a86LnbGDnAl7QFv9y77hQFgoU';
+const VPS_SUPABASE_URL = 'https://140.245.237.11.sslip.io';
+const VPS_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiZGFzaGJvYXJkX3JvIiwiaXNzIjoiYmlyZHNvbmctYXV0aCIsImlhdCI6MTc5NTc0OTg4NywiZXhwIjoyMTExMTA5ODg3fQ.jrwG3-FnlvzFTAddY_a86LnbGDnAl7QFv9y77hQFgoU';
+
+// If deployment still has the expired/quota-locked Supabase Cloud URL in environment variables, automatically route to the Oracle VPS database
+const envUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const isLegacySupabase = !envUrl || envUrl.includes('supabase.co') || envUrl.includes('whimtlnyjobiuwtvnlzx');
+
+export const SUPABASE_URL = isLegacySupabase ? VPS_SUPABASE_URL : envUrl;
+export const SUPABASE_ANON_KEY = isLegacySupabase
+  ? VPS_ANON_KEY
+  : (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || VPS_ANON_KEY);
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
