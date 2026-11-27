@@ -135,7 +135,7 @@ export async function POST(req: NextRequest) {
     return res;
   } catch (err: any) {
     console.error('[auth/login] Error:', err);
-    return NextResponse.json({ success: false, message: 'Authentication error.' }, { status: 500 });
+    return NextResponse.json({ success: false, message: `Authentication error: ${err?.message || err}` }, { status: 500 });
   }
 }
 
