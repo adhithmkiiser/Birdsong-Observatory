@@ -329,18 +329,18 @@ export default function PublicVisibilityAdminPage() {
       <div className="flex items-start gap-6 relative min-h-[600px]">
         {/* Left Side Supabase-Style Hover-Expandable Rail */}
         <aside
-          className={`hidden lg:block shrink-0 sticky top-20 z-30 transition-all duration-200 ${
-            isNavPinned ? 'w-64' : 'w-16'
+          className={`hidden lg:block shrink-0 sticky top-20 transition-all duration-200 ${
+            isNavPinned ? 'w-64 z-30' : isNavHovered ? 'w-16 z-50' : 'w-16 z-30'
           }`}
         >
           <div
             onMouseEnter={handleNavMouseEnter}
             onMouseLeave={handleNavMouseLeave}
-            className={`bg-[#ffffff] border border-[#dde1dc] rounded-2xl p-2 transition-all duration-200 ease-out flex flex-col gap-1.5 ${
+            className={`bg-[#ffffff] border border-[#dde1dc] p-2 transition-all duration-200 ease-out flex flex-col gap-1.5 ${
               isNavPinned
                 ? 'w-64 shadow-xs'
                 : isNavHovered
-                ? 'absolute left-0 top-0 w-64 shadow-xl z-40 bg-white'
+                ? 'absolute left-0 top-0 w-64 shadow-2xl z-50 bg-white border border-[#dde1dc]'
                 : 'w-16 shadow-xs overflow-hidden'
             }`}
           >
