@@ -308,7 +308,7 @@ export default function LiveDashboardPage() {
           supabase.from('recorders_registry').select('*').eq('project_type', 'Live').order('created_at', { ascending: false }),
           supabase.from('sites').select('*').order('name'),
           supabase.from('lantana_species_ecology').select('*'),
-          supabase.from('station_telemetry').select('*').order('ping_time', { ascending: false }).limit(50),
+          supabase.from('recorder_telemetry').select('*').order('recorded_at', { ascending: false }).limit(50),
           supabase.from('window_summaries').select('*').order('timestamp', { ascending: false }).limit(100),
           supabase.from('live_detections').select('*', { count: 'exact', head: true })
         ]);

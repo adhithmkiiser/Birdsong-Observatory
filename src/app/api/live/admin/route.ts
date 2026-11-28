@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
     ] = await Promise.all([
       supabaseAdmin.from('projects').select('*').eq('project_type', 'Live').order('created_at', { ascending: false }),
       supabaseAdmin.from('recorders_registry').select('*').eq('project_type', 'Live').order('created_at', { ascending: false }),
-      supabaseAdmin.from('station_telemetry').select('*').order('ping_time', { ascending: false }).limit(100),
+      supabaseAdmin.from('recorder_telemetry').select('*').order('recorded_at', { ascending: false }).limit(100),
       supabaseAdmin.from('models').select('*').order('created_at', { ascending: false }),
       supabaseAdmin.from('node_models').select('*, models(*)'),
       supabaseAdmin.from('live_detections').select('*').order('timestamp', { ascending: false }).limit(detsLimit)

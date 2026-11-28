@@ -75,7 +75,7 @@ export function ReportGeneratorModal({
           supabase.from('projects').select('*').order('name'),
           supabase.from('sites').select('*').order('name'),
           supabase.from('lantana_sites').select('*').order('site_name'),
-          supabase.from('station_telemetry').select('node_id').limit(50)
+          supabase.from('recorder_telemetry').select('recorder_id').limit(50)
         ]);
 
         // 1. Map PAM sites

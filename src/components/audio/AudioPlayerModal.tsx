@@ -50,12 +50,9 @@ export function AudioPlayerModal({ detection, onClose, currentRole, onVerify }: 
     'White-cheeked Barbet': 'https://upload.wikimedia.org/wikipedia/commons/b/b8/Psilopogon_viridis.ogg'
   };
 
-  const bucketUrl = detection?.common_name
-    ? `https://ktihcjfxxxazohimtiav.supabase.co/storage/v1/object/public/bird-audio/${detection.common_name.replace(/ /g, '_').replace(/'/g, '').replace(/-/g, '_')}.wav`
-    : null;
-
   const targetUrl = detection?.audio_url ||
-                    bucketUrl ||
+                    (detection as any)?.audio_link ||
+                    (detection as any)?.audio_path ||
                     (detection?.common_name ? REAL_SPECIES_AUDIO[detection.common_name] : null) ||
                     'https://cdn.freesound.org/previews/516/516893_10825376-lq.mp3';
 

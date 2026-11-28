@@ -586,16 +586,17 @@ export default function LiveAdminPage() {
       }
 
       const { data: teleData } = await supabase
-        .from('station_telemetry')
+        .from('recorder_telemetry')
         .select('*')
-        .order('ping_time', { ascending: false })
+        .order('recorded_at', { ascending: false })
         .limit(100);
 
       if (teleData && teleData.length > 0) {
         const map: Record<string, StationTelemetry> = {};
         for (const item of teleData) {
-          const nid = item.node_id || item.station_id;
+          const nid = item.recorder_id || item.node_id || item.station_id;
           if (nid && !map[nid]) map[nid] = item;
+          if (item.recorder_id && !map[item.recorder_id]) map[item.recorder_id] = item;
           if (item.station_id && !map[item.station_id]) map[item.station_id] = item;
           if (item.node_id && !map[item.node_id]) map[item.node_id] = item;
         }

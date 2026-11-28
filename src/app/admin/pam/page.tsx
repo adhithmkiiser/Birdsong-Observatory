@@ -152,6 +152,7 @@ export default function PamAdminPage() {
   const [projectsList, setProjectsList] = useState<ProjectItem[]>([]);
   const [sitesList, setSitesList] = useState<SiteItem[]>([]);
   const [lantanaSitesList, setlantanaSitesList] = useState<any[]>([]);
+  const [allSpeciesList, setAllSpeciesList] = useState<any[]>([]);
   
   // Hierarchical filtering states
   const [selectedProjectType, setSelectedProjectType] = useState<'Lantana' | 'Common'>('Lantana');
@@ -318,29 +319,20 @@ export default function PamAdminPage() {
         .forEach(s => {
           if (s.recorderId) allRecorders.add(s.recorderId);
         });
-      const limit = 1000;
-      const pagesToFetch = 100; // 100,000 rows max
 
-      const promises = [];
-      for (let i = 0; i < pagesToFetch; i++) {
-        const start = i * limit;
-        promises.push(
-          supabase.from('pam_detections')
-            .select('recorder_name')
-            .eq('site_name', siteItem.name)
-            .range(start, start + limit - 1)
-        );
-      }
-      
-      const results = await Promise.all(promises);
-      let hitEnd = false;
-
-      for (const res of results) {
-        if (res.error || !res.data) continue;
-        res.data.forEach(d => { if (d.recorder_name) allRecorders.add(d.recorder_name); });
-        // If a page returns less than the limit, we've hit the end of the dataset
-        if (res.data.length < limit) {
-          hitEnd = true;
+      // 2. Query distinct recorders from pam_detections for this site pk
+      if (siteItem.id) {
+        try {
+          const { data: recData } = await supabase
+            .from('pam_detections')
+            .select('recorder_id')
+            .eq('site_pk', siteItem.id)
+            .limit(100);
+          if (recData) {
+            recData.forEach(d => { if (d.recorder_id) allRecorders.add(d.recorder_id); });
+          }
+        } catch (e) {
+          // ignore
         }
       }
       
@@ -375,7 +367,7 @@ export default function PamAdminPage() {
     
     const pageSize = customPageSize || detectionPageSize;
     const searchTerm = (customSearch !== undefined ? customSearch : pamSearchSpecies).trim();
-    const table = detectionsTabScope === 'Lantana' ? 'lantana_detections' : 'pam_detections';
+    const table = detectionsTabScope === 'Lantana' ? 'resto_detections' : 'pam_detections';
     const isAllSites = pamSelectedSite === 'ALL_SITES';
     const siteItem = scopedSites.find(s => s.id === pamSelectedSite);
     const siteName = siteItem ? siteItem.name : pamSelectedSite;
@@ -386,32 +378,72 @@ export default function PamAdminPage() {
 
       const applyFilters = (q: any) => {
         if (isAllSites) {
-          if (table === 'pam_detections') {
-            if (scopedSites.length > 0) {
-              q = q.in('site_name', scopedSites.map(s => s.name));
-            }
-          } else {
-            if (pamSelectedProject !== 'Select Project') {
-              q = q.eq('project_id', pamSelectedProject);
-            } else if (scopedSites.length > 0) {
-              q = q.in('site_name', scopedSites.map(s => s.name));
-            }
+          if (pamSelectedProject !== 'Select Project') {
+            q = q.eq('project_id', pamSelectedProject);
+          } else if (scopedSites.length > 0) {
+            const sitePks = scopedSites.map(s => Number(s.id)).filter(n => !isNaN(n));
+            if (sitePks.length > 0) q = q.in('site_pk', sitePks);
           }
         } else {
-          q = q.eq('site_name', siteName);
+          if (siteItem && !isNaN(Number(siteItem.id))) {
+            q = q.eq('site_pk', Number(siteItem.id));
+          } else {
+            const matchingSiteIds = sitesList.filter(s => s.name === siteName).map(s => Number(s.id)).filter(n => !isNaN(n));
+            if (matchingSiteIds.length > 0) {
+              q = q.in('site_pk', matchingSiteIds);
+            }
+          }
         }
 
         if (pamSelectedRecorder !== 'All') {
-          if (detectionsTabScope === 'Lantana') {
-            q = q.eq('recorder_id', pamSelectedRecorder);
-          } else {
-            q = q.eq('recorder_name', pamSelectedRecorder);
-          }
+          q = q.eq('recorder_id', pamSelectedRecorder);
         }
         if (searchTerm) {
-          q = q.or(`common_name.ilike.%${searchTerm}%,scientific_name.ilike.%${searchTerm}%`);
+          const lowerTerm = searchTerm.toLowerCase();
+          const matchingSpeciesIds = allSpeciesList
+            .filter((s: any) =>
+              (s.common_name && s.common_name.toLowerCase().includes(lowerTerm)) ||
+              (s.scientific_name && s.scientific_name.toLowerCase().includes(lowerTerm))
+            )
+            .map((s: any) => Number(s.id));
+          if (matchingSpeciesIds.length > 0) {
+            q = q.in('species_id', matchingSpeciesIds.slice(0, 100));
+          } else {
+            q = q.eq('species_id', -9999);
+          }
         }
         return q;
+      };
+
+      const normalizeRows = (rawRows: any[]) => {
+        const spMap = new Map<number, any>();
+        allSpeciesList.forEach((s: any) => spMap.set(Number(s.id), s));
+        const sMap = new Map<number, any>();
+        sitesList.forEach((s: any) => sMap.set(Number(s.id), s));
+        const pMap = new Map<string, any>();
+        projectsList.forEach((p: any) => pMap.set(p.id, p));
+
+        return rawRows.map((r: any) => {
+          const sp = r.species_id ? spMap.get(Number(r.species_id)) : null;
+          const site = r.site_pk ? sMap.get(Number(r.site_pk)) : null;
+          const proj = r.project_id ? pMap.get(r.project_id) : null;
+          const dObj = r.detected_at ? new Date(r.detected_at) : null;
+
+          return {
+            ...r,
+            id: r.id,
+            project_id: r.project_id,
+            project_name: proj?.title || (proj as any)?.name || r.project_name || r.project_id || 'N/A',
+            site_name: site?.name || r.site_name || (r.site_pk ? `Site ${r.site_pk}` : 'Unknown Site'),
+            recorder_id: r.recorder_id || r.recorder_name || 'N/A',
+            common_name: sp?.common_name || r.common_name || (r.species_id ? `Species #${r.species_id}` : 'Unknown'),
+            scientific_name: sp?.scientific_name || r.scientific_name || '',
+            date: r.date || (dObj ? dObj.toISOString().split('T')[0] : ''),
+            time: r.time || (dObj ? dObj.toISOString().split('T')[1].replace('Z', '').split('.')[0] : ''),
+            confidence: r.confidence !== undefined ? r.confidence : (r.threshold !== undefined ? r.threshold : 0),
+            threshold: r.threshold !== undefined ? r.threshold : (r.confidence !== undefined ? r.confidence : 0)
+          };
+        });
       };
 
       // When pageSize is > 1000 (e.g. 2,500, 5,000, 10,000), fetch in parallel 1000-row chunks
@@ -438,7 +470,8 @@ export default function PamAdminPage() {
           }
         }
 
-        setPamDetectionsList(aggregatedRows);
+        const normalized = normalizeRows(aggregatedRows);
+        setPamDetectionsList(normalized);
         setDetectionPage(targetPage);
         setHasMoreDetections(aggregatedRows.length >= pageSize);
       } else {
@@ -453,7 +486,8 @@ export default function PamAdminPage() {
           alert('Error loading detections: ' + error.message);
         } else {
           const list = data || [];
-          setPamDetectionsList(list);
+          const normalized = normalizeRows(list);
+          setPamDetectionsList(normalized);
           setDetectionPage(targetPage);
           setHasMoreDetections(list.length === pageSize);
         }
@@ -472,7 +506,7 @@ export default function PamAdminPage() {
       return;
     }
     if (confirm('Are you sure you want to delete this detection row?')) {
-      const table = detectionsTabScope === 'Lantana' ? 'lantana_detections' : 'pam_detections';
+      const table = detectionsTabScope === 'Lantana' ? 'resto_detections' : 'pam_detections';
       try {
         await apiFetch(`/api/db/detections?table=${table}&id=${id}`, { method: 'DELETE' }, currentUser);
       } catch (err: any) {
@@ -497,7 +531,7 @@ export default function PamAdminPage() {
     if (selectedDetectionIds.size === 0) return;
     if (confirm(`Are you sure you want to delete ${selectedDetectionIds.size} selected rows?`)) {
       setIsDetectionsLoading(true);
-      const table = detectionsTabScope === 'Lantana' ? 'lantana_detections' : 'pam_detections';
+      const table = detectionsTabScope === 'Lantana' ? 'resto_detections' : 'pam_detections';
       const idsToDelete = Array.from(selectedDetectionIds);
       
       // Delete in chunks of 200 to prevent URL length limits (414 URI Too Long)
@@ -655,13 +689,17 @@ export default function PamAdminPage() {
   useEffect(() => {
     async function loadData() {
       try {
-        const [{ data: projs }, { data: sitesData }, { data: lantanaSites }, { data: speciesEco }, { data: lantanaDets }] = await Promise.all([
+        const [{ data: projs }, { data: sitesData }, { data: lantanaSites }, { data: speciesEco }, { data: allSpeciesData }] = await Promise.all([
           supabase.from('projects').select('*').order('created_at', { ascending: false }),
           supabase.from('sites').select('*').order('created_at', { ascending: false }),
           supabase.from('lantana_sites').select('*').order('site_name'),
           supabase.from('lantana_species_ecology').select('*').order('scientific_name'),
-          supabase.from('lantana_detections').select('common_name, scientific_name').limit(500)
+          supabase.from('species').select('*').order('common_name')
         ]);
+
+        if (allSpeciesData) {
+          setAllSpeciesList(allSpeciesData);
+        }
 
         if (projs) {
           let allowedProjs = projs;
@@ -726,10 +764,10 @@ export default function PamAdminPage() {
         });
 
         // Find detected taxa not yet curated in lantana_species_ecology
-        if (lantanaDets && speciesEco) {
+        if (allSpeciesData && speciesEco) {
           const mappedSet = new Set(speciesEco.map((s: any) => s.common_name.toLowerCase()));
           const unmapped = Array.from(new Set(
-            lantanaDets
+            allSpeciesData
               .map((d: any) => d.common_name)
               .filter((name: string) => name && !mappedSet.has(name.toLowerCase()))
           ));
@@ -1287,7 +1325,7 @@ export default function PamAdminPage() {
       : (selectedUploadRecorderId || uploadSite?.recorderId || 'Rec_01');
     const uploadProj = projectsList.find(p => p.id === selectedUploadProjId);
     const effectiveProjectName = uploadProj?.title || (uploadProj as any)?.name || selectedUploadProjId || 'unknown';
-    const targetTable = selectedUploadProjectType === 'Lantana' ? 'lantana_detections' : 'pam_detections';
+    const targetTable = selectedUploadProjectType === 'Lantana' ? 'resto_detections' : 'pam_detections';
 
     setIsUploading(true);
     setUploadProgress(0);

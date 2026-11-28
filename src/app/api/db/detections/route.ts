@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
       sample.project_id ||
       sample.projectId ||
       sample.project_name ||
-      (table === 'lantana_detections' ? 'tst_lantana' : table === 'pam_detections' ? 'nilgiri' : table === 'live_detections' ? 'Test_custom' : '');
+      (table === 'resto_detections' || table === 'lantana_detections' ? 'tst_lantana' : table === 'pam_detections' ? 'nilgiri' : table === 'live_detections' ? 'Test_custom' : '');
 
     // Fallback if targetProj is a project title rather than ID
     if (targetProj && targetProj.toLowerCase().includes('lantana')) {
@@ -111,7 +111,7 @@ export async function DELETE(req: NextRequest) {
       body?.deleteByProject?.projectId ||
       body?.deleteAllForProject?.projectId ||
       body?.deleteAllForSite?.projectId ||
-      (tableParam === 'lantana_detections' ? 'tst_lantana' : tableParam === 'pam_detections' ? 'nilgiri' : tableParam === 'live_detections' ? 'Test_custom' : null);
+      (tableParam === 'resto_detections' || tableParam === 'lantana_detections' ? 'tst_lantana' : tableParam === 'pam_detections' ? 'nilgiri' : tableParam === 'live_detections' ? 'Test_custom' : null);
 
     if (targetProject && targetProject.toLowerCase().includes('lantana')) targetProject = 'tst_lantana';
     if (targetProject && targetProject.toLowerCase().includes('nilgiri')) targetProject = 'nilgiri';
@@ -163,11 +163,12 @@ export async function DELETE(req: NextRequest) {
       let sitePks: number[] = [];
 
       if (siteKey && siteKey !== 'ALL_SITES') {
+        const cleanSiteKey = String(siteKey).replace(/["']/g, '');
         const { data: sRows } = await supabaseAdmin
           .from('sites')
           .select('id')
           .eq('project_id', targetProject)
-          .or(`unique_site_id.eq."${siteKey}",site_id.eq."${siteKey}",name.eq."${siteKey}"`);
+          .or(`unique_site_id.eq.${cleanSiteKey},site_id.eq.${cleanSiteKey},name.eq.${cleanSiteKey}`);
         if (sRows && sRows.length > 0) {
           sitePks = sRows.map((s: any) => Number(s.id));
         }

@@ -95,48 +95,16 @@ export async function resolveSiteEntities(params: {
 
   // Fetch reference lists from database
   let allSites: any[] = [];
-  let allSitesNew: any[] = [];
 
   try {
-    const [sRes, snRes] = await Promise.all([
-      supabaseAdmin.from('sites').select('id, name, project_id, recorder_id'),
-      supabaseAdmin.from('sites_new').select('id, name, project_id')
-    ]);
+    const sRes = await supabaseAdmin.from('sites').select('id, name, project_id, recorder_id');
     allSites = sRes.data || [];
-    allSitesNew = snRes.data || [];
   } catch (err) {
     console.warn('Error querying sites in resolveSiteEntities:', err);
   }
 
   const matchedSitesNew: any[] = [];
   const matchedSites: any[] = [];
-
-  // Match sites_new
-  for (const sn of allSitesNew) {
-    const snName = String(sn.name || '');
-    const snCode = normalizeStationCode(snName);
-
-    // If both have station codes, check canonical match
-    if (normCode && snCode) {
-      if (normCode.canonical === snCode.canonical) {
-        matchedSitesNew.push(sn);
-        candidateNames.add(snName);
-        continue;
-      }
-    }
-
-    // Direct name match
-    const snLower = snName.toLowerCase();
-    const snClean = snLower.replace(/^(nilgiri|nbr|tst_lantana|custom)_/i, '').replace(/[()]/g, '');
-    if (
-      snClean === cleanNoParens || 
-      snLower === cleanInput || 
-      (cleanNoParens.length >= 4 && (snLower.includes(cleanNoParens) || cleanNoParens.includes(snClean)))
-    ) {
-      matchedSitesNew.push(sn);
-      candidateNames.add(snName);
-    }
-  }
 
   // Match sites
   for (const s of allSites) {

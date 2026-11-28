@@ -159,6 +159,8 @@ export default function LantanaDashboardPage() {
   const [rawDetections, setRawDetections] = useState<any[]>([]);
   const [rawSpeciesList, setRawSpeciesList] = useState<string[]>([]);
   const [rawSpeciesMetadata, setRawSpeciesMetadata] = useState<Record<string, any>>({});
+  const [sitePkMap, setSitePkMap] = useState<Map<number, string>>(new Map());
+  const [speciesIdMap, setSpeciesIdMap] = useState<Map<number, string>>(new Map());
   const [metaLoaded, setMetaLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingProgress, setLoadingProgress] = useState<number | undefined>(undefined);
@@ -189,10 +191,20 @@ export default function LantanaDashboardPage() {
   useEffect(() => {
     async function loadMeta() {
       try {
-        const [projs, species] = await Promise.all([
+        const [projs, species, allSpecies, allSites] = await Promise.all([
           supabase.from('projects').select('*').order('created_at', { ascending: false }),
-          supabase.from('lantana_species_ecology').select('*').order('common_name')
+          supabase.from('lantana_species_ecology').select('*').order('common_name'),
+          supabase.from('species').select('id, common_name, scientific_name'),
+          supabase.from('sites').select('id, name, unique_site_id, recorder_id')
         ]);
+
+        const spMap = new Map<number, string>();
+        (allSpecies.data || []).forEach((s: any) => spMap.set(Number(s.id), s.common_name));
+        setSpeciesIdMap(spMap);
+
+        const sMap = new Map<number, string>();
+        (allSites.data || []).forEach((s: any) => sMap.set(Number(s.id), s.name));
+        setSitePkMap(sMap);
 
         let lantanaProjects = (projs.data || []).filter((p: any) => p.project_type === 'Lantana' && canViewProject(p));
         setProjectsList(lantanaProjects);
@@ -253,7 +265,7 @@ export default function LantanaDashboardPage() {
         if (projectsList.length === 0 && metaLoaded) {
           siteQuery = siteQuery.eq('id', 'NONE');
         } else if (selectedProjectId !== 'ALL_LANTANA') {
-          siteQuery = siteQuery.or(`project_id.eq."${selectedProjectId}",id.like."${selectedProjectId}_%"`);
+          siteQuery = siteQuery.or(`project_id.eq.${selectedProjectId},id.like.${selectedProjectId}_%`);
         }
         
         if (currentRole === 'Site Manager') {
@@ -264,7 +276,7 @@ export default function LantanaDashboardPage() {
         }
 
         const buildDetQuery = () => {
-          let q = supabase.from('lantana_detections').select('site_name, recorder_id, time, start_time, common_name, threshold').order('id');
+          let q = supabase.from('resto_detections').select('site_pk, species_id, recorder_id, detected_at, confidence').order('id');
           if (selectedProjectId !== 'ALL_LANTANA') {
             q = q.eq('project_id', selectedProjectId);
           } else {
@@ -281,7 +293,7 @@ export default function LantanaDashboardPage() {
           return q;
         };
 
-        const countQuery = supabase.from('lantana_detections').select('*', { count: 'exact', head: true });
+        const countQuery = supabase.from('resto_detections').select('*', { count: 'exact', head: true });
         if (selectedProjectId !== 'ALL_LANTANA') countQuery.eq('project_id', selectedProjectId);
         else if (currentRole === 'Project Manager' || currentRole === 'Site Manager') {
           const allowedProjIds = projectsList.map(p => p.id);
@@ -396,12 +408,21 @@ export default function LantanaDashboardPage() {
   const dataRaw = useMemo(() => {
     const spIdxMap = speciesIdxMap;
     const detections = (rawDetections || []).map((d: any) => {
-      const recKey = `${d.site_name || d.site_group || d.recorder_id}/${d.recorder_id}`;
+      const siteName = (d.site_pk ? sitePkMap.get(Number(d.site_pk)) : null) || d.site_name || d.site_group || d.recorder_id;
+      const recKey = `${siteName}/${d.recorder_id}`;
       const recIdx = recorderKeyToIdx.get(recKey.toLowerCase());
-      const spIdx = spIdxMap.get((d.common_name || '').toLowerCase());
+      const spName = (d.species_id ? speciesIdMap.get(Number(d.species_id)) : null) || d.common_name || '';
+      const spIdx = spIdxMap.get(spName.toLowerCase());
       if (recIdx === undefined || spIdx === undefined) return null;
-      const t = d.time ? new Date(`1970-01-01T${d.time}`) : null;
-      const hour = t ? t.getHours() : (d.start_time ? Math.floor(Number(d.start_time) / 3600) % 24 : 0);
+      let hour = 0;
+      if (d.detected_at) {
+        hour = new Date(d.detected_at).getUTCHours();
+      } else if (d.time) {
+        const t = new Date(`1970-01-01T${d.time}`);
+        hour = isNaN(t.getTime()) ? 0 : t.getHours();
+      } else if (d.start_time) {
+        hour = Math.floor(Number(d.start_time) / 3600) % 24;
+      }
       const conf = Math.round(((d.confidence || d.threshold || 0) * 100));
       return [recIdx, spIdx, 0, hour, Math.max(0, Math.min(100, conf))];
     }).filter(Boolean);
@@ -412,7 +433,7 @@ export default function LantanaDashboardPage() {
       species_metadata: rawSpeciesMetadata,
       detections
     };
-  }, [rawRecorders, rawDetections, rawSpeciesList, rawSpeciesMetadata, recorderKeyToIdx, speciesIdxMap]);
+  }, [rawRecorders, rawDetections, rawSpeciesList, rawSpeciesMetadata, recorderKeyToIdx, speciesIdxMap, sitePkMap, speciesIdMap]);
 
   const configRaw = useMemo(() => ({
     indicator_species: {

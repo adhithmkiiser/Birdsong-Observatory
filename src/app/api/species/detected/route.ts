@@ -36,23 +36,43 @@ export async function GET(request: NextRequest) {
     console.warn('Could not read species_data.json:', err);
   }
 
-  // Fetch detections across all three pipelines (Live, PAM, Lantana) using parallel 1k chunks
-  const fetchChunked = async (table: string, selectFields: string, targetChunks: number = 3) => {
+  // Fetch reference species and sites for ID resolution
+  const [{ data: dbSpecies }, { data: dbSites }] = await Promise.all([
+    supabase.from('species').select('id, common_name, scientific_name'),
+    supabase.from('sites').select('id, name, project_id')
+  ]);
+
+  const speciesLookup = new Map<number, { common_name: string; scientific_name: string }>();
+  (dbSpecies || []).forEach((s: any) => {
+    speciesLookup.set(Number(s.id), { common_name: s.common_name, scientific_name: s.scientific_name });
+  });
+
+  const sitesLookup = new Map<number, { name: string; project_id: string }>();
+  (dbSites || []).forEach((s: any) => {
+    sitesLookup.set(Number(s.id), { name: s.name, project_id: s.project_id });
+  });
+
+  // Fetch detections across all three pipelines (Live, PAM, Restoration)
+  const fetchChunkedDets = async (table: string, targetChunks: number = 3) => {
     const promises = [];
     for (let i = 0; i < targetChunks; i++) {
       const offset = i * 1000;
       promises.push(
-        supabase.from(table).select(selectFields).range(offset, offset + 999).then(res => res.data || [])
+        supabase
+          .from(table)
+          .select('species_id, site_pk, recorder_id, project_id, detected_at')
+          .range(offset, offset + 999)
+          .then(res => res.data || [])
       );
     }
     const chunks = await Promise.all(promises);
     return chunks.flat();
   };
 
-  const [liveDets, pamDets, lantanaDets] = await Promise.all([
+  const [liveDets, pamDets, restoDets] = await Promise.all([
     supabase.from('live_detections').select('common_name, scientific_name, recorder_id, project_name, site_name, timestamp').limit(1000).then(r => r.data || []),
-    fetchChunked('pam_detections', 'common_name, scientific_name, recorder_name, project_name, site_name, date, time', 3),
-    fetchChunked('lantana_detections', 'common_name, scientific_name, recorder_name, project_name, site_name, date, time', 3)
+    fetchChunkedDets('pam_detections', 3),
+    fetchChunkedDets('resto_detections', 3)
   ]);
 
   const normalizedLive = (liveDets || []).map((r: any) => ({
@@ -64,25 +84,33 @@ export async function GET(request: NextRequest) {
     timestamp: r.timestamp || new Date().toISOString()
   }));
 
-  const normalizedPam = (pamDets || []).map((r: any) => ({
-    common_name: r.common_name,
-    scientific_name: r.scientific_name,
-    recorder_id: r.recorder_name || 'Rec_01',
-    project_name: r.project_name || 'PAM Survey',
-    site_name: r.site_name || 'PAM Site',
-    timestamp: r.date && r.time ? `${r.date}T${r.time}` : (r.date ? `${r.date}T12:00:00` : new Date().toISOString())
-  }));
+  const normalizedPam = (pamDets || []).map((r: any) => {
+    const sp = speciesLookup.get(Number(r.species_id));
+    const site = sitesLookup.get(Number(r.site_pk));
+    return {
+      common_name: sp?.common_name || `Species #${r.species_id}`,
+      scientific_name: sp?.scientific_name || '',
+      recorder_id: r.recorder_id || 'Rec_01',
+      project_name: r.project_id || site?.project_id || 'PAM Survey',
+      site_name: site?.name || `Site ${r.site_pk}`,
+      timestamp: r.detected_at || new Date().toISOString()
+    };
+  });
 
-  const normalizedLantana = (lantanaDets || []).map((r: any) => ({
-    common_name: r.common_name,
-    scientific_name: r.scientific_name,
-    recorder_id: r.recorder_name || 'LC_03',
-    project_name: r.project_name || 'Lantana Survey',
-    site_name: r.site_name || 'Lantana Site',
-    timestamp: r.date && r.time ? `${r.date}T${r.time}` : (r.date ? `${r.date}T12:00:00` : new Date().toISOString())
-  }));
+  const normalizedResto = (restoDets || []).map((r: any) => {
+    const sp = speciesLookup.get(Number(r.species_id));
+    const site = sitesLookup.get(Number(r.site_pk));
+    return {
+      common_name: sp?.common_name || `Species #${r.species_id}`,
+      scientific_name: sp?.scientific_name || '',
+      recorder_id: r.recorder_id || 'LC_01',
+      project_name: r.project_id || site?.project_id || 'Lantana Restoration',
+      site_name: site?.name || `Site ${r.site_pk}`,
+      timestamp: r.detected_at || new Date().toISOString()
+    };
+  });
 
-  const rows = [...normalizedLive, ...normalizedPam, ...normalizedLantana].filter(
+  const rows = [...normalizedLive, ...normalizedPam, ...normalizedResto].filter(
     (r) => r.common_name && r.common_name.toLowerCase() !== 'nocall'
   );
 

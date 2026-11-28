@@ -114,14 +114,14 @@ export default function HomePage() {
           } else if (p.project_type === 'Lantana') {
             const projLantanaSites = lantanaSitesData.filter((s: any) => s.project_id === p.id);
             const [{ count: lantanaDetCount }, { data: lantanaRollup }] = await Promise.all([
-              supabase.from('lantana_detections').select('*', { count: 'exact', head: true }).eq('project_id', p.id),
+              supabase.from('resto_detections').select('*', { count: 'exact', head: true }).eq('project_id', p.id),
               supabase.rpc('get_dashboard_stats', { p_project_names: [p.id], p_confidence: 0.1 })
             ]);
 
             statsMap[p.id] = {
               recorders: projLantanaSites.length || (lantanaSitesData.length > 0 ? lantanaSitesData.length : 25),
               species: lantanaRollup?.unique_species || (lantanaDetCount ? (lantanaSpeciesRes.count || 222) : 0),
-              detections: lantanaDetCount || 0
+              detections: lantanaRollup?.total_detections || lantanaDetCount || 0
             };
           } else {
             // PAM Project: Query per-project rollup stats specifically for this project

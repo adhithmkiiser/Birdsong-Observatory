@@ -138,7 +138,7 @@ function ReportsContent() {
           supabase.from('projects').select('*').order('name'),
           supabase.from('sites').select('*').order('name'),
           supabase.from('lantana_sites').select('*').order('site_name'),
-          supabase.from('station_telemetry').select('*').order('created_at', { ascending: false }).limit(20)
+          supabase.from('recorder_telemetry').select('*').order('recorded_at', { ascending: false }).limit(20)
         ]);
 
         // A. Map PAM sites
