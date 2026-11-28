@@ -2652,25 +2652,49 @@ export default function PamAdminPage() {
           {/* Loading Progress Indicator Overlay */}
           {isUploading && (
             <div className="absolute inset-0 z-40 bg-white/95 backdrop-blur-sm flex flex-col items-center justify-center p-6 space-y-4 animate-in fade-in duration-200">
-              <div className="relative w-20 h-20 flex items-center justify-center">
-                {/* Pulsating outer ring */}
-                <div className="absolute inset-0 rounded-full border-4 border-indigo-500/20 animate-pulse"></div>
-                {/* Spinning loader */}
-                <div className="absolute inset-0 rounded-full border-4 border-indigo-600 border-t-transparent animate-spin"></div>
-                <FileSpreadsheet className="w-8 h-8 text-indigo-600 animate-bounce" />
+              <div className="bg-slate-50 border border-slate-200 p-8 shadow-md max-w-md w-full flex flex-col items-center space-y-5">
+                {/* Scientific Audio Equalizer Waveform Animation */}
+                <div className="flex items-end justify-center gap-1.5 h-12 w-32 px-4 py-2 bg-slate-900 border border-slate-800">
+                  <div className="w-1.5 bg-emerald-400 animate-pulse" style={{ height: '35%', animationDuration: '0.8s', animationDelay: '0ms' }} />
+                  <div className="w-1.5 bg-emerald-400 animate-pulse" style={{ height: '70%', animationDuration: '0.7s', animationDelay: '120ms' }} />
+                  <div className="w-1.5 bg-emerald-400 animate-pulse" style={{ height: '100%', animationDuration: '0.9s', animationDelay: '250ms' }} />
+                  <div className="w-1.5 bg-emerald-400 animate-pulse" style={{ height: '55%', animationDuration: '0.6s', animationDelay: '80ms' }} />
+                  <div className="w-1.5 bg-emerald-400 animate-pulse" style={{ height: '85%', animationDuration: '0.85s', animationDelay: '190ms' }} />
+                  <div className="w-1.5 bg-emerald-400 animate-pulse" style={{ height: '40%', animationDuration: '0.75s', animationDelay: '300ms' }} />
+                  <div className="w-1.5 bg-emerald-400 animate-pulse" style={{ height: '65%', animationDuration: '0.65s', animationDelay: '150ms' }} />
+                </div>
+
+                <div className="text-center space-y-1.5 w-full">
+                  <div className="inline-flex items-center gap-2 px-2.5 py-0.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-mono font-bold tracking-wider uppercase">
+                    <span className="w-1.5 h-1.5 bg-emerald-600 animate-ping"></span>
+                    Bioacoustic Ingestion Engine Active
+                  </div>
+                  <h3 className="text-sm font-black text-slate-900 uppercase tracking-wide">
+                    Ingesting Bioacoustic Detections
+                  </h3>
+                  <p className="text-[11px] text-slate-500 font-mono px-3 py-1 bg-slate-100 border border-slate-200 truncate w-full text-center">
+                    {uploadingFileName || 'Processing audio detections...'}
+                  </p>
+                </div>
+
+                {/* Progress Bar Container */}
+                <div className="w-full space-y-1.5">
+                  <div className="flex justify-between items-center text-[10px] font-mono text-slate-500">
+                    <span className="font-semibold uppercase tracking-wider">Batch Progress</span>
+                    <span className="font-bold text-slate-900">{uploadProgress}% Complete</span>
+                  </div>
+                  <div className="w-full bg-slate-200 h-2 overflow-hidden border border-slate-300">
+                    <div 
+                      className="bg-emerald-600 h-full transition-all duration-300 ease-out"
+                      style={{ width: `${uploadProgress}%` }}
+                    />
+                  </div>
+                </div>
+
+                <p className="text-[10px] text-slate-400 text-center font-mono">
+                  Parsing selection tables, time offsets, and species confidence scores...
+                </p>
               </div>
-              <div className="text-center space-y-2">
-                <h3 className="text-sm font-black text-slate-900">Ingesting Bioacoustic Detections...</h3>
-                <p className="text-[10px] text-slate-500 font-mono font-bold max-w-xs truncate">{uploadingFileName}</p>
-              </div>
-              {/* Progress Bar Container */}
-              <div className="w-full max-w-xs bg-slate-100 rounded-full h-2.5 overflow-hidden border border-slate-200/60">
-                <div 
-                  className="bg-gradient-to-r from-indigo-500 to-indigo-600 h-full rounded-full transition-all duration-300 shadow-sm"
-                  style={{ width: `${uploadProgress}%` }}
-                ></div>
-              </div>
-              <div className="text-[10px] font-black text-indigo-600 font-mono">{uploadProgress}% Complete</div>
             </div>
           )}
 

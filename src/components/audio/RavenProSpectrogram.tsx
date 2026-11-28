@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { Play, Pause, RotateCcw, Volume2, Maximize2, Layers } from 'lucide-react';
+import { Play, Pause, RotateCcw, Volume2, Maximize2, Layers, Loader2 } from 'lucide-react';
 
 interface SpeciesSample {
   id: string;
@@ -573,7 +573,7 @@ export function RavenProSpectrogram() {
               {/* Subtle Loading Overlay */}
               {isLoadingAudio && (
                 <div className="absolute inset-0 bg-[#0a1610]/80 backdrop-blur-2xs flex items-center justify-center gap-2 text-[#34d399] font-mono text-xs z-10 pointer-events-none">
-                  <div className="w-3.5 h-3.5 border-2 border-[#34d399] border-t-transparent rounded-full animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 text-[#34d399] animate-spin" />
                   <span>Decoding bioacoustic STFT matrix...</span>
                 </div>
               )}

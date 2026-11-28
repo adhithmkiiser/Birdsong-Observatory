@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { Loader2 } from 'lucide-react';
 
 export default function DashboardLoader({
   message = 'Loading dashboard...',
@@ -19,7 +20,7 @@ export default function DashboardLoader({
 
   return (
     <div className="fixed inset-0 z-50 bg-white flex flex-col items-center justify-center">
-      <div className="w-10 h-10 rounded-full border-2 border-slate-200 border-t-emerald-600 animate-spin" />
+      <Loader2 className="w-8 h-8 text-emerald-600 animate-spin" />
       <h1 className="mt-6 text-[13px] font-bold tracking-[0.2em] uppercase text-slate-900">
         Birdsong Observatory
       </h1>
