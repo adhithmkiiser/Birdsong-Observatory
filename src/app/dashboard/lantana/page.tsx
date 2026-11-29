@@ -161,6 +161,7 @@ export default function LantanaDashboardPage() {
   const [rawSpeciesMetadata, setRawSpeciesMetadata] = useState<Record<string, any>>({});
   const [sitePkMap, setSitePkMap] = useState<Map<number, string>>(new Map());
   const [speciesIdMap, setSpeciesIdMap] = useState<Map<number, string>>(new Map());
+  const [allSitesRegistry, setAllSitesRegistry] = useState<any[]>([]);
   const [metaLoaded, setMetaLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingProgress, setLoadingProgress] = useState<number | undefined>(undefined);
@@ -205,6 +206,7 @@ export default function LantanaDashboardPage() {
         const sMap = new Map<number, string>();
         (allSites.data || []).forEach((s: any) => sMap.set(Number(s.id), s.name));
         setSitePkMap(sMap);
+        setAllSitesRegistry(allSites.data || []);
 
         let lantanaProjects = (projs.data || []).filter((p: any) => p.project_type === 'Lantana' && canViewProject(p));
         setProjectsList(lantanaProjects);
@@ -288,7 +290,13 @@ export default function LantanaDashboardPage() {
           }
           if (currentRole === 'Site Manager') {
             const allowedSites = currentUser?.assignedSites || [];
-            if (allowedSites.length > 0) q = q.in('site_name', allowedSites);
+            if (allowedSites.length > 0) {
+              const numericSitePks = (allSitesRegistry || [])
+                .filter((s: any) => allowedSites.includes(s.id) || allowedSites.includes(s.site_name) || allowedSites.includes(s.name) || allowedSites.includes(s.site_id))
+                .map((s: any) => Number(s.id))
+                .filter((n: number) => !isNaN(n));
+              if (numericSitePks.length > 0) q = q.in('site_pk', numericSitePks);
+            }
           }
           return q;
         };
@@ -302,7 +310,13 @@ export default function LantanaDashboardPage() {
         }
         if (currentRole === 'Site Manager') {
           const allowedSites = currentUser?.assignedSites || [];
-          if (allowedSites.length > 0) countQuery.in('site_name', allowedSites);
+          if (allowedSites.length > 0) {
+            const numericSitePks = (allSitesRegistry || [])
+              .filter((s: any) => allowedSites.includes(s.id) || allowedSites.includes(s.site_name) || allowedSites.includes(s.name) || allowedSites.includes(s.site_id))
+              .map((s: any) => Number(s.id))
+              .filter((n: number) => !isNaN(n));
+            if (numericSitePks.length > 0) countQuery.in('site_pk', numericSitePks);
+          }
         }
 
         // Check in-memory cache first for instant loads

@@ -245,7 +245,7 @@ export default function PamAdminPage() {
         if (!seenNames.has(s.site_name)) {
           seenNames.add(s.site_name);
           uniqueSites.push({
-            id: s.id,
+            id: s.site_name,
             name: s.site_name,
             projectId: s.project_id
           });
@@ -262,7 +262,7 @@ export default function PamAdminPage() {
         if (!seenNames.has(s.name)) {
           seenNames.add(s.name);
           uniqueSites.push({
-            id: s.id,
+            id: s.name,
             name: s.name,
             projectId: s.projectId
           });
@@ -387,13 +387,14 @@ export default function PamAdminPage() {
             if (sitePks.length > 0) q = q.in('site_pk', sitePks);
           }
         } else {
-          if (siteItem && !isNaN(Number(siteItem.id))) {
+          const matchingSiteIds = sitesList
+            .filter(s => s.name === siteName || (s as any).site_id === siteName || s.id === siteName)
+            .map(s => Number(s.id))
+            .filter(n => !isNaN(n));
+          if (matchingSiteIds.length > 0) {
+            q = q.in('site_pk', matchingSiteIds);
+          } else if (siteItem && !isNaN(Number(siteItem.id))) {
             q = q.eq('site_pk', Number(siteItem.id));
-          } else {
-            const matchingSiteIds = sitesList.filter(s => s.name === siteName).map(s => Number(s.id)).filter(n => !isNaN(n));
-            if (matchingSiteIds.length > 0) {
-              q = q.in('site_pk', matchingSiteIds);
-            }
           }
         }
 
@@ -600,7 +601,7 @@ export default function PamAdminPage() {
 
     if (siteToDeleteDetections) {
       siteName = siteToDeleteDetections.name;
-      siteId = siteToDeleteDetections.id;
+      siteId = siteToDeleteDetections.name;
       recorderId = deleteAllScope === 'recorder' ? siteToDeleteDetections.recorderId : undefined;
       const proj = projectsList.find(p => p.id === siteToDeleteDetections.projectId);
       projectName = proj ? proj.title : siteToDeleteDetections.projectId;
@@ -612,7 +613,7 @@ export default function PamAdminPage() {
       } else {
         const siteItem = scopedSites.find(s => s.id === pamSelectedSite || s.name === pamSelectedSite);
         siteName = siteItem ? siteItem.name : pamSelectedSite;
-        siteId = siteItem ? siteItem.id : pamSelectedSite;
+        siteId = siteItem ? siteItem.name : pamSelectedSite;
       }
       recorderId = deleteAllScope === 'recorder' && pamSelectedRecorder !== 'All' ? pamSelectedRecorder : undefined;
       const proj = scopedProjects.find(p => p.id === pamSelectedProject);
@@ -638,7 +639,12 @@ export default function PamAdminPage() {
       setPamDetectionsList([]);
       setSelectedDetectionIds(new Set());
       setIsDeleteAllModalOpen(false);
-      showNotification(res.message || (siteName === 'ALL_SITES' ? 'All project detections were permanently deleted.' : `All detections for "${siteName}" were permanently deleted.`));
+      const msg = res?.message || (
+        siteName === 'ALL_SITES' 
+          ? (recorderId ? `All detections for recorder "${recorderId}" across all sites were permanently deleted.` : 'All project detections were permanently deleted.')
+          : (recorderId ? `All detections for recorder "${recorderId}" at "${siteName}" were permanently deleted.` : `All detections for site "${siteName}" were permanently deleted.`)
+      );
+      showNotification(msg);
       if (pamSelectedSite !== 'Select Site') {
         handleLoadDetections(0);
       }

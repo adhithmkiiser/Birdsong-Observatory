@@ -157,32 +157,95 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ success: true, bin_id: data?.bin_id, deleted: data?.deleted });
     }
 
-    // 3. Delete by site
-    if (body?.deleteAllForSite || body?.siteId || body?.siteName) {
-      const siteKey = body?.deleteAllForSite?.siteId || body?.deleteAllForSite?.siteName || body?.siteId || body?.siteName;
-      let sitePks: number[] = [];
+    // 3. Delete by site or recorder
+    if (body?.deleteAllForSite || body?.siteId || body?.siteName || body?.recorderId || body?.deleteAllForRecorder) {
+      const delSite = body?.deleteAllForSite || {};
+      const rawSiteName = delSite.siteName || body?.siteName || '';
+      const rawSiteId = delSite.siteId || body?.siteId || '';
+      const rawRecorderId = delSite.recorderId || body?.recorderId || body?.deleteAllForRecorder?.recorderId || '';
 
-      if (siteKey && siteKey !== 'ALL_SITES') {
-        const cleanSiteKey = String(siteKey).replace(/["']/g, '');
-        const { data: sRows } = await supabaseAdmin
-          .from('sites')
-          .select('id')
-          .eq('project_id', targetProject)
-          .or(`unique_site_id.eq.${cleanSiteKey},site_id.eq.${cleanSiteKey},name.eq.${cleanSiteKey}`);
-        if (sRows && sRows.length > 0) {
-          sitePks = sRows.map((s: any) => Number(s.id));
+      const isAllSites = rawSiteName === 'ALL_SITES' || rawSiteId === 'ALL_SITES' || (!rawSiteName && !rawSiteId);
+      const hasRecorderFilter = Boolean(rawRecorderId && rawRecorderId !== 'All' && rawRecorderId !== 'ALL_RECORDERS');
+
+      // If "ALL_SITES" and NO recorder filter -> delete all project detections
+      if (isAllSites && !hasRecorderFilter) {
+        if (user.role === 'Site Manager') {
+          return NextResponse.json({ error: 'Site Managers cannot delete all project detections' }, { status: 403 });
         }
+        const { data, error } = await supabaseAdmin.rpc('delete_detections', {
+          p_project: targetProject,
+          p_user: user.id,
+          p_user_name: userName,
+          p_reason: `All detections deleted for project ${targetProject}`
+        });
+        if (error) throw error;
+        return NextResponse.json({ success: true, bin_id: data?.bin_id, deleted: data?.deleted });
       }
+
+      // Determine canonical site name (e.g. ATR_01, STR_01, 27TH_MILE)
+      let canonicalSite = rawSiteName;
+      if (!canonicalSite || canonicalSite === 'ALL_SITES') {
+        canonicalSite = rawSiteId !== 'ALL_SITES' ? rawSiteId : '';
+      }
+      // If it looks like a unique_site_id (e.g. tst_lantana_ATR_01_LC_01), extract site name
+      if (canonicalSite && canonicalSite.startsWith(`${targetProject}_`)) {
+        const withoutProj = canonicalSite.replace(`${targetProject}_`, '');
+        const segs = withoutProj.split('_');
+        if (segs.length >= 2) canonicalSite = `${segs[0]}_${segs[1]}`;
+      }
+
+      // Query public.sites table to resolve all matching primary keys
+      let sQuery = supabaseAdmin
+        .from('sites')
+        .select('id, unique_site_id, site_id, name, recorder_id')
+        .eq('project_id', targetProject);
+
+      if (hasRecorderFilter) {
+        sQuery = sQuery.eq('recorder_id', rawRecorderId);
+      }
+
+      if (!isAllSites && canonicalSite) {
+        const clean = canonicalSite.replace(/["']/g, '');
+        sQuery = sQuery.or(`name.eq."${clean}",site_id.eq."${clean}",unique_site_id.eq."${clean}",unique_site_id.ilike."%_${clean}_%",unique_site_id.ilike."%_${clean}"`);
+      }
+
+      const { data: sRows } = await sQuery;
+      let sitePks: number[] = [];
+      if (sRows && sRows.length > 0) {
+        sitePks = sRows.map((s: any) => Number(s.id)).filter(n => !isNaN(n));
+      }
+
+      // Fallback: If sitePks is empty but rawSiteId is numeric
+      if (sitePks.length === 0 && !isNaN(Number(rawSiteId)) && Number(rawSiteId) > 0) {
+        sitePks = [Number(rawSiteId)];
+      }
+
+      // Safety check: If a specific recorder or site was targeted, but 0 sites matched in DB
+      if (!isAllSites && sitePks.length === 0) {
+        return NextResponse.json({
+          error: `No matching station found in registry for site "${canonicalSite || rawSiteId}" with recorder "${rawRecorderId || 'All'}" in project "${targetProject}".`
+        }, { status: 404 });
+      }
+
+      const reasonDesc = hasRecorderFilter
+        ? `Detections deleted for recorder ${rawRecorderId} at ${canonicalSite || 'all sites'}`
+        : `All detections deleted for site ${canonicalSite || 'all'}`;
 
       const { data, error } = await supabaseAdmin.rpc('delete_detections', {
         p_project: targetProject,
         p_user: user.id,
         p_user_name: userName,
-        p_reason: `All detections deleted for site ${siteKey || 'all'}`,
+        p_reason: reasonDesc,
         p_site_pks: sitePks.length > 0 ? sitePks : null
       });
+
       if (error) throw error;
-      return NextResponse.json({ success: true, bin_id: data?.bin_id, deleted: data?.deleted });
+      return NextResponse.json({
+        success: true,
+        bin_id: data?.bin_id,
+        deleted: data?.deleted,
+        site_pks: sitePks
+      });
     }
 
     // 4. Delete entire project detections
