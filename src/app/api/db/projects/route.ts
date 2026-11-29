@@ -26,15 +26,14 @@ export async function POST(req: NextRequest) {
     const id = String(body.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
     if (!id) return NextResponse.json({ error: 'Valid project ID is required' }, { status: 400 });
 
-    const isPublic = body.public_visible !== false;
-    const projectType = body.project_type || 'PAM'; // 'PAM' | 'Lantana' | 'Live'
-    const projectCategory = body.project_category || (projectType === 'Lantana' ? 'restoration' : 'long-term observatory');
-    const defaultConf = body.default_confidence !== undefined ? Number(body.default_confidence) : (projectType === 'Lantana' ? 0.7 : 0.5);
+    const isPublic = body.public_visible !== undefined ? Boolean(body.public_visible) : (body.publicVisible !== undefined ? Boolean(body.publicVisible) : true);
+    const projectType = body.project_type || body.projectType || 'PAM'; // 'PAM' | 'Lantana' | 'Live'
+    const projectCategory = body.project_category || body.projectCategory || (projectType === 'Lantana' ? 'restoration' : 'long-term observatory');
+    const defaultConf = body.default_confidence !== undefined ? Number(body.default_confidence) : (body.defaultConfidence !== undefined ? Number(body.defaultConfidence) : (projectType === 'Lantana' ? 0.7 : 0.5));
 
     const projectPayload: any = {
       id,
       name: body.name || body.title || id,
-      title: body.title || body.name || id,
       project_type: projectType,
       project_category: projectCategory,
       description: body.description || null,
@@ -42,12 +41,12 @@ export async function POST(req: NextRequest) {
       manager_ids: Array.isArray(body.manager_ids) ? body.manager_ids : (body.manager_id ? [body.manager_id] : []),
       manager_id: body.manager_id || null,
       manager_name: body.manager_name || null,
-      image_url: body.image_url || null,
+      image_url: body.image_url || body.imageUrl || null,
       public_visible: isPublic,
-      has_shapefile: Boolean(body.has_shapefile || body.shapefile_url),
-      shapefile_url: body.shapefile_url || null,
+      has_shapefile: Boolean(body.has_shapefile || body.hasShapefile || body.shapefile_url || body.shapefileUrl),
+      shapefile_url: body.shapefile_url || body.shapefileUrl || null,
       default_confidence: defaultConf,
-      status: 'active',
+      status: body.status || 'active',
       created_by: user.id
     };
 
@@ -81,8 +80,21 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized to edit this project' }, { status: 403 });
     }
 
-    const payload: any = { ...updateData };
-    if (payload.title && !payload.name) payload.name = payload.title;
+    const payload: any = {};
+    if (updateData.name || updateData.title) payload.name = updateData.name || updateData.title;
+    if (updateData.project_type || updateData.projectType) payload.project_type = updateData.project_type || updateData.projectType;
+    if (updateData.project_category || updateData.projectCategory) payload.project_category = updateData.project_category || updateData.projectCategory;
+    if (updateData.description !== undefined) payload.description = updateData.description;
+    if (updateData.organization !== undefined) payload.organization = updateData.organization;
+    if (updateData.manager_id !== undefined) payload.manager_id = updateData.manager_id;
+    if (updateData.manager_name !== undefined) payload.manager_name = updateData.manager_name;
+    if (updateData.manager_ids !== undefined) payload.manager_ids = updateData.manager_ids;
+    if (updateData.image_url !== undefined || updateData.imageUrl !== undefined) payload.image_url = updateData.image_url ?? updateData.imageUrl;
+    if (updateData.public_visible !== undefined || updateData.publicVisible !== undefined) payload.public_visible = updateData.public_visible ?? updateData.publicVisible;
+    if (updateData.has_shapefile !== undefined || updateData.hasShapefile !== undefined) payload.has_shapefile = updateData.has_shapefile ?? updateData.hasShapefile;
+    if (updateData.shapefile_url !== undefined || updateData.shapefileUrl !== undefined) payload.shapefile_url = updateData.shapefile_url ?? updateData.shapefileUrl;
+    if (updateData.default_confidence !== undefined || updateData.defaultConfidence !== undefined) payload.default_confidence = updateData.default_confidence ?? updateData.defaultConfidence;
+    if (updateData.status !== undefined) payload.status = updateData.status;
 
     const { data, error } = await supabaseAdmin
       .from('projects')

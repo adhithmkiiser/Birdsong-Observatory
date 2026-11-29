@@ -9,6 +9,39 @@ function stripPasswordHash(u: any) {
   return safeUser;
 }
 
+function normalizeUserPayload(input: any) {
+  const output = { ...input };
+  if (output.name && !output.full_name) {
+    output.full_name = output.name;
+    delete output.name;
+  }
+  if (output.assignedProjects !== undefined) {
+    output.assigned_projects = output.assignedProjects;
+    delete output.assignedProjects;
+  }
+  if (output.assignedSites !== undefined) {
+    output.assigned_sites = output.assignedSites;
+    delete output.assignedSites;
+  }
+  if (output.assignedProjectType !== undefined) {
+    output.assigned_project_type = output.assignedProjectType;
+    delete output.assignedProjectType;
+  }
+  if (output.projectScopePermissions !== undefined) {
+    output.project_scope_permissions = output.projectScopePermissions;
+    delete output.projectScopePermissions;
+  }
+  if (output.isOneTimePassword !== undefined) {
+    output.is_one_time_password = output.isOneTimePassword;
+    delete output.isOneTimePassword;
+  }
+  if (output.mustChangePassword !== undefined) {
+    output.must_change_password = output.mustChangePassword;
+    delete output.mustChangePassword;
+  }
+  return output;
+}
+
 // GET: List all registered users (Admin only) without exposing password_hash
 export async function GET(req: NextRequest) {
   const { user, error: authError } = await authGuard(req, ['Admin']);
@@ -35,7 +68,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const payload = { ...body };
+    const payload = normalizeUserPayload(body);
 
     // Hash password if supplied
     if (payload.password) {
@@ -60,7 +93,8 @@ export async function PUT(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { id, ...updateData } = body;
+    const { id, ...rawUpdateData } = body;
+    const updateData = normalizeUserPayload(rawUpdateData);
 
     // Non-admins can only edit their own user
     if (user.role !== 'Admin' && user.id !== id) {
@@ -70,11 +104,8 @@ export async function PUT(req: NextRequest) {
     // Non-admins cannot change their role or assigned projects/sites/status
     if (user.role !== 'Admin') {
       delete updateData.role;
-      delete updateData.assignedProjects;
       delete updateData.assigned_projects;
-      delete updateData.assignedSites;
       delete updateData.assigned_sites;
-      delete updateData.projectScopePermissions;
       delete updateData.project_scope_permissions;
       delete updateData.status;
     }

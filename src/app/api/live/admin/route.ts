@@ -4,6 +4,39 @@ import { authGuard, escapePostgrestValue, canUserManageProject } from '@/lib/aut
 
 export const dynamic = 'force-dynamic';
 
+// Helper to safely extract storage bucket and path from full URLs or relative paths
+function extractStoragePath(rawUrl?: string | null): { bucket: 'clips' | 'bird-audio'; path: string } | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+
+  let pathOnly = trimmed;
+  try {
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      const u = new URL(trimmed);
+      pathOnly = decodeURIComponent(u.pathname);
+    } else {
+      pathOnly = decodeURIComponent(trimmed.split('?')[0]);
+    }
+  } catch {
+    pathOnly = trimmed.split('?')[0];
+  }
+
+  pathOnly = pathOnly.replace(/^\/+/, '');
+
+  if (pathOnly.includes('clips/')) {
+    const rel = pathOnly.split('clips/').slice(1).join('clips/');
+    if (rel) return { bucket: 'clips', path: rel };
+  } else if (pathOnly.includes('bird-audio/')) {
+    const rel = pathOnly.split('bird-audio/').slice(1).join('bird-audio/');
+    if (rel) return { bucket: 'bird-audio', path: rel };
+  } else if (pathOnly.endsWith('.wav') || pathOnly.endsWith('.mp3') || pathOnly.endsWith('.flac') || pathOnly.endsWith('.ogg')) {
+    return { bucket: 'clips', path: pathOnly };
+  }
+
+  return null;
+}
+
 export async function GET(req: NextRequest) {
   try {
     const url = new URL(req.url);
@@ -243,15 +276,11 @@ export async function POST(req: NextRequest) {
           .from('live_detections')
           .select('audio_url')
           .eq('id', id)
-          .single();
+          .maybeSingle();
         if (rec?.audio_url) {
-          const urlPath = new URL(rec.audio_url).pathname;
-          if (urlPath.includes('/clips/')) {
-            const rel = urlPath.split('/clips/')[1];
-            if (rel) await supabaseAdmin.storage.from('clips').remove([rel]).catch(() => {});
-          } else if (urlPath.includes('/bird-audio/')) {
-            const rel = urlPath.split('/bird-audio/')[1];
-            if (rel) await supabaseAdmin.storage.from('bird-audio').remove([rel]).catch(() => {});
+          const sp = extractStoragePath(rec.audio_url);
+          if (sp) {
+            await supabaseAdmin.storage.from(sp.bucket).remove([sp.path]).catch(() => {});
           }
         }
       } catch (e) {
@@ -282,17 +311,10 @@ export async function POST(req: NextRequest) {
         const clipPaths: string[] = [];
         const birdAudioPaths: string[] = [];
         (recs || []).forEach(r => {
-          if (!r.audio_url) return;
-          try {
-            const p = new URL(r.audio_url).pathname;
-            if (p.includes('/clips/')) {
-              const rel = p.split('/clips/')[1];
-              if (rel) clipPaths.push(rel);
-            } else if (p.includes('/bird-audio/')) {
-              const rel = p.split('/bird-audio/')[1];
-              if (rel) birdAudioPaths.push(rel);
-            }
-          } catch {}
+          const sp = extractStoragePath(r.audio_url);
+          if (!sp) return;
+          if (sp.bucket === 'clips') clipPaths.push(sp.path);
+          else if (sp.bucket === 'bird-audio') birdAudioPaths.push(sp.path);
         });
         if (clipPaths.length > 0) await supabaseAdmin.storage.from('clips').remove(clipPaths).catch(() => {});
         if (birdAudioPaths.length > 0) await supabaseAdmin.storage.from('bird-audio').remove(birdAudioPaths).catch(() => {});
@@ -311,6 +333,70 @@ export async function POST(req: NextRequest) {
 
     if (action === 'purge_detections') {
       const { nodeId, statusFilter, projectId, projectName } = body;
+
+      // Clean up audio files from storage before purging rows
+      try {
+        let selectQ = supabaseAdmin.from('live_detections').select('audio_url');
+
+        if (nodeId && nodeId !== 'All' && nodeId !== 'ALL_SITES') {
+          const rawNode = String(nodeId).trim();
+          const cleanNode = rawNode.includes('::') ? rawNode.split('::').pop()! : rawNode;
+          const safeRaw = escapePostgrestValue(rawNode);
+          const safeClean = escapePostgrestValue(cleanNode);
+          if (rawNode !== cleanNode) {
+            selectQ = selectQ.or(`recorder_id.eq."${safeRaw}",station_id.eq."${safeRaw}",recorder_id.eq."${safeClean}",station_id.eq."${safeClean}"`);
+          } else {
+            selectQ = selectQ.or(`recorder_id.eq."${safeRaw}",station_id.eq."${safeRaw}"`);
+          }
+        }
+
+        if (projectId && projectId !== 'All' && projectId !== 'ALL_PROJECTS') {
+          let targetName = projectName;
+          if (!targetName) {
+            try {
+              const safeProjId = escapePostgrestValue(projectId);
+              const { data: projRecord } = await supabaseAdmin
+                .from('projects')
+                .select('name')
+                .or(`id.eq."${safeProjId}",name.eq."${safeProjId}"`)
+                .maybeSingle();
+              targetName = projRecord?.name || projectId;
+            } catch {
+              targetName = projectId;
+            }
+          }
+          selectQ = selectQ.ilike('project_name', targetName);
+        } else if (projectName && projectName !== 'All') {
+          selectQ = selectQ.ilike('project_name', projectName);
+        }
+
+        if (statusFilter && statusFilter !== 'all') {
+          if (statusFilter === 'approved') {
+            selectQ = selectQ.or('verification_status.eq.YES,verified.eq.true');
+          } else if (statusFilter === 'rejected') {
+            selectQ = selectQ.or('verification_status.eq.NO,verification_status.eq.rejected');
+          } else if (statusFilter === 'pending') {
+            selectQ = selectQ.is('verification_status', null);
+          }
+        }
+
+        const { data: recsToClean } = await selectQ.limit(5000);
+        if (recsToClean && recsToClean.length > 0) {
+          const clipPaths: string[] = [];
+          const birdAudioPaths: string[] = [];
+          recsToClean.forEach(r => {
+            const sp = extractStoragePath(r.audio_url);
+            if (!sp) return;
+            if (sp.bucket === 'clips') clipPaths.push(sp.path);
+            else if (sp.bucket === 'bird-audio') birdAudioPaths.push(sp.path);
+          });
+          if (clipPaths.length > 0) await supabaseAdmin.storage.from('clips').remove(clipPaths).catch(() => {});
+          if (birdAudioPaths.length > 0) await supabaseAdmin.storage.from('bird-audio').remove(birdAudioPaths).catch(() => {});
+        }
+      } catch (cleanErr) {
+        console.warn('Non-fatal live audio cleanup warning:', cleanErr);
+      }
+
       let q = supabaseAdmin.from('live_detections').delete();
 
       if (nodeId && nodeId !== 'All' && nodeId !== 'ALL_SITES') {

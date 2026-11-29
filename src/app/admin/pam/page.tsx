@@ -126,6 +126,7 @@ export default function PamAdminPage() {
   const [recycleBinList, setRecycleBinList] = useState<any[]>([]);
   const [isRecycleBinLoading, setIsRecycleBinLoading] = useState(false);
   const [restoringBinId, setRestoringBinId] = useState<string | null>(null);
+  const [purgingBinId, setPurgingBinId] = useState<string | null>(null);
   
   // Loading states for data ingestion
   const [isUploading, setIsUploading] = useState(false);
@@ -1968,6 +1969,46 @@ export default function PamAdminPage() {
       alert('Error restoring item: ' + err.message);
     } finally {
       setRestoringBinId(null);
+    }
+  };
+
+  const handlePermanentDelete = async (binId: string, title?: string) => {
+    if (currentRole !== 'Admin') return;
+    if (!confirm(`Are you sure you want to PERMANENTLY delete "${title || 'this item'}"? All underlying storage, audio files, and database records will be irrevocably purged.`)) {
+      return;
+    }
+    setPurgingBinId(binId);
+    try {
+      const res = await apiFetch(`/api/db/recycle-bin?id=${encodeURIComponent(binId)}`, {
+        method: 'DELETE'
+      }, currentUser);
+      showNotification(res?.message || 'Item permanently purged from storage and database.');
+      await loadRecycleBin();
+      await loadNotifications();
+    } catch (err: any) {
+      alert('Error permanently deleting item: ' + err.message);
+    } finally {
+      setPurgingBinId(null);
+    }
+  };
+
+  const handlePurgeExpired = async () => {
+    if (currentRole !== 'Admin') return;
+    if (!confirm('Purge all items past the 30-day retention window? This will permanently delete and free storage.')) {
+      return;
+    }
+    setIsRecycleBinLoading(true);
+    try {
+      const res = await apiFetch('/api/db/recycle-bin?purgeExpired=true', {
+        method: 'DELETE'
+      }, currentUser);
+      showNotification(res?.message || 'Expired retention items purged successfully.');
+      await loadRecycleBin();
+      await loadNotifications();
+    } catch (err: any) {
+      alert('Error purging expired items: ' + err.message);
+    } finally {
+      setIsRecycleBinLoading(false);
     }
   };
 
@@ -4881,15 +4922,26 @@ export default function PamAdminPage() {
                   Deleted projects, sites, and detections are securely held in the database trash schema for 30 days before permanent automated deletion.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={loadRecycleBin}
-                disabled={isRecycleBinLoading}
-                className="px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold flex items-center gap-1.5 transition"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${isRecycleBinLoading ? 'animate-spin' : ''}`} />
-                <span>Refresh Bin</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handlePurgeExpired}
+                  disabled={isRecycleBinLoading}
+                  className="px-3.5 py-1.5 rounded-none border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold flex items-center gap-1.5 transition text-xs"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Purge Expired</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={loadRecycleBin}
+                  disabled={isRecycleBinLoading}
+                  className="px-3.5 py-1.5 rounded-none border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold flex items-center gap-1.5 transition text-xs"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isRecycleBinLoading ? 'animate-spin' : ''}`} />
+                  <span>Refresh Bin</span>
+                </button>
+              </div>
             </div>
 
             <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-300/40 text-amber-900 text-xs flex items-center gap-3">
@@ -4927,12 +4979,13 @@ export default function PamAdminPage() {
                     recycleBinList.map((item: any) => (
                       <tr key={item.id} className="hover:bg-slate-50/70 transition">
                         <td className="p-3 font-bold">
-                          <span className={`px-2 py-0.5 rounded font-mono font-black text-[10px] uppercase ${
+                          <span className={`px-2 py-0.5 rounded-none font-mono font-black text-[10px] uppercase ${
+                            item.payload?.is_shapefile ? 'bg-amber-100 text-amber-900 border border-amber-200' :
                             item.entity_type === 'project' ? 'bg-purple-100 text-purple-900 border border-purple-200' :
                             item.entity_type === 'site' ? 'bg-blue-100 text-blue-900 border border-blue-200' :
                             'bg-slate-100 text-slate-900 border border-slate-200'
                           }`}>
-                            {item.entity_type}
+                            {item.payload?.is_shapefile ? 'SHAPEFILE' : item.entity_type}
                           </span>
                         </td>
                         <td className="p-3 font-sans font-bold text-slate-900">{item.title || item.entity_id}</td>
@@ -4941,22 +4994,35 @@ export default function PamAdminPage() {
                         <td className="p-3 font-sans text-slate-700">{item.deleted_by_name || '-'}</td>
                         <td className="p-3 text-slate-500">{new Date(item.deleted_at).toLocaleString()}</td>
                         <td className="p-3">
-                          <span className={`px-2 py-0.5 rounded font-mono font-bold text-[10px] ${
+                          <span className={`px-2 py-0.5 rounded-none font-mono font-bold text-[10px] ${
                             item.days_left <= 5 ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                           }`}>
                             {item.days_left} {item.days_left === 1 ? 'day' : 'days'} left
                           </span>
                         </td>
                         <td className="p-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => handleRestoreBinItem(item.id)}
-                            disabled={restoringBinId === item.id}
-                            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-sans font-bold text-xs flex items-center gap-1.5 transition ml-auto shadow-xs"
-                          >
-                            <RotateCcw className={`w-3.5 h-3.5 ${restoringBinId === item.id ? 'animate-spin' : ''}`} />
-                            <span>{restoringBinId === item.id ? 'Restoring...' : 'Restore'}</span>
-                          </button>
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleRestoreBinItem(item.id)}
+                              disabled={restoringBinId === item.id || purgingBinId === item.id}
+                              className="px-3 py-1.5 rounded-none bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-sans font-bold text-xs flex items-center gap-1.5 transition shadow-xs"
+                              title="Restore item and reinstate data"
+                            >
+                              <RotateCcw className={`w-3.5 h-3.5 ${restoringBinId === item.id ? 'animate-spin' : ''}`} />
+                              <span>{restoringBinId === item.id ? 'Restoring...' : 'Restore'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handlePermanentDelete(item.id, item.title || item.entity_id)}
+                              disabled={restoringBinId === item.id || purgingBinId === item.id}
+                              className="px-2.5 py-1.5 rounded-none bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-sans font-bold text-xs flex items-center gap-1 transition shadow-xs"
+                              title="Permanently delete from database and storage"
+                            >
+                              <Trash2 className={`w-3.5 h-3.5 ${purgingBinId === item.id ? 'animate-spin' : ''}`} />
+                              <span>{purgingBinId === item.id ? 'Purging...' : 'Purge'}</span>
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))
