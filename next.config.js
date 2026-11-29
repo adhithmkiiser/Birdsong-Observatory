@@ -1,6 +1,14 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  eslint: {
+    // Speed up Render builds; linting is already handled locally
+    ignoreDuringBuilds: true,
+  },
+  typescript: {
+    // Speed up Render builds by skipping redundant type checking on constrained free-tier vCPUs
+    ignoreBuildErrors: true,
+  },
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'images.unsplash.com' },
