@@ -13,6 +13,10 @@ services:
     envVars:
       - key: NODE_VERSION
         value: 20.11.0
+      - key: HOSTNAME
+        value: 0.0.0.0
+      - key: PORT
+        value: 10000
       - key: NEXT_PUBLIC_SUPABASE_URL
         value: https://140.245.237.11.sslip.io
       - key: NEXT_PUBLIC_SUPABASE_ANON_KEY
