@@ -532,7 +532,7 @@ export default function PamAdminPage() {
       return;
     }
     if (selectedDetectionIds.size === 0) return;
-    if (confirm(`Are you sure you want to delete ${selectedDetectionIds.size} selected rows?`)) {
+    if (confirm(`Move ${selectedDetectionIds.size} selected detection(s) to the Recycle Bin? (Retained safely for 30 days)`)) {
       setIsDetectionsLoading(true);
       const table = detectionsTabScope === 'Lantana' ? 'resto_detections' : 'pam_detections';
       const idsToDelete = Array.from(selectedDetectionIds);
@@ -564,7 +564,7 @@ export default function PamAdminPage() {
       
       setPamDetectionsList(prev => prev.filter(d => !selectedDetectionIds.has(d.id)));
       setSelectedDetectionIds(new Set());
-      showNotification(`${idsToDelete.length} rows deleted successfully.`);
+      showNotification(`${idsToDelete.length} detection(s) moved to Recycle Bin (30-day retention).`);
       setIsDetectionsLoading(false);
     }
   };
@@ -574,13 +574,7 @@ export default function PamAdminPage() {
       alert('Only administrators can delete detections.');
       return;
     }
-    if (site) {
-      setSiteToDeleteDetections(site);
-      setDeleteAllScope(site.recorderId ? 'recorder' : 'site');
-    } else {
-      setSiteToDeleteDetections(null);
-      setDeleteAllScope(pamSelectedRecorder !== 'All' ? 'recorder' : 'site');
-    }
+    setSiteToDeleteDetections(site || null);
     setDeleteAllConfirmed(false);
     setIsDeleteAllModalOpen(true);
   };
@@ -593,56 +587,61 @@ export default function PamAdminPage() {
     if (!deleteAllConfirmed) return;
     setIsDeletingAll(true);
 
+    const isProjectWide = !siteToDeleteDetections && (pamSelectedSite === 'ALL_SITES' || !pamSelectedSite || pamSelectedSite === 'Select Site');
+    
     let siteName = '';
-    let siteId: string | undefined = undefined;
-    let recorderId: string | undefined = undefined;
-    let projectName: string | undefined = undefined;
-    let projectId: string | undefined = undefined;
+    let projectName = '';
+    let projectId = '';
 
     if (siteToDeleteDetections) {
       siteName = siteToDeleteDetections.name;
-      siteId = siteToDeleteDetections.name;
-      recorderId = deleteAllScope === 'recorder' ? siteToDeleteDetections.recorderId : undefined;
       const proj = projectsList.find(p => p.id === siteToDeleteDetections.projectId);
       projectName = proj ? proj.title : siteToDeleteDetections.projectId;
       projectId = siteToDeleteDetections.projectId;
     } else {
-      if (pamSelectedSite === 'ALL_SITES') {
-        siteName = 'ALL_SITES';
-        siteId = 'ALL_SITES';
-      } else {
+      const proj = scopedProjects.find(p => p.id === pamSelectedProject);
+      projectName = proj ? proj.title : (pamSelectedProject !== 'Select Project' ? pamSelectedProject : '');
+      projectId = pamSelectedProject !== 'Select Project' ? pamSelectedProject : '';
+      
+      if (!isProjectWide) {
         const siteItem = scopedSites.find(s => s.id === pamSelectedSite || s.name === pamSelectedSite);
         siteName = siteItem ? siteItem.name : pamSelectedSite;
-        siteId = siteItem ? siteItem.name : pamSelectedSite;
       }
-      recorderId = deleteAllScope === 'recorder' && pamSelectedRecorder !== 'All' ? pamSelectedRecorder : undefined;
-      const proj = scopedProjects.find(p => p.id === pamSelectedProject);
-      projectName = proj ? proj.title : (pamSelectedProject !== 'Select Project' ? pamSelectedProject : undefined);
-      projectId = pamSelectedProject !== 'Select Project' ? pamSelectedProject : undefined;
     }
 
     try {
-      const res = await apiFetch('/api/db/detections', {
-        method: 'DELETE',
-        body: JSON.stringify({
+      let bodyPayload: any = {};
+      if (isProjectWide) {
+        bodyPayload = {
+          deleteAllForProject: {
+            projectId,
+            projectName
+          }
+        };
+      } else {
+        bodyPayload = {
           deleteAllForSite: {
             siteName,
-            siteId,
-            recorderId,
-            projectName,
+            siteId: siteName,
             projectId,
-            table: 'all'
+            projectName,
+            table: detectionsTabScope === 'Lantana' ? 'resto_detections' : 'pam_detections'
           }
-        })
+        };
+      }
+
+      const res = await apiFetch('/api/db/detections', {
+        method: 'DELETE',
+        body: JSON.stringify(bodyPayload)
       }, currentUser);
 
       setPamDetectionsList([]);
       setSelectedDetectionIds(new Set());
       setIsDeleteAllModalOpen(false);
       const msg = res?.message || (
-        siteName === 'ALL_SITES' 
-          ? (recorderId ? `All detections for recorder "${recorderId}" across all sites were permanently deleted.` : 'All project detections were permanently deleted.')
-          : (recorderId ? `All detections for recorder "${recorderId}" at "${siteName}" were permanently deleted.` : `All detections for site "${siteName}" were permanently deleted.`)
+        isProjectWide 
+          ? `All detections for project "${projectName}" were moved to Recycle Bin.`
+          : `All detections for site "${siteName}" across all recorders were moved to Recycle Bin.`
       );
       showNotification(msg);
       if (pamSelectedSite !== 'Select Site') {
@@ -4189,17 +4188,17 @@ export default function PamAdminPage() {
                     </button>
                   </div>
 
-                  {currentRole === 'Admin' && (
+                  {currentRole === 'Admin' && pamSelectedProject !== 'Select Project' && (
                     <div className="flex flex-col gap-1.5 w-full sm:w-auto mt-auto pt-[2px]">
                       <button
                         type="button"
                         onClick={() => handleOpenDeleteAllModal()}
-                        disabled={pamSelectedSite === 'Select Site' || isDetectionsLoading || isDeletingAll}
-                        className="px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 font-black shadow-sm disabled:opacity-40 transition-colors flex items-center gap-1.5 cursor-pointer"
-                        title={pamSelectedSite === 'ALL_SITES' ? 'Delete all detections for this entire project across all database tables' : 'Delete all detections for this site or recorder across all database tables'}
+                        disabled={isDetectionsLoading || isDeletingAll}
+                        className="px-4 py-2 rounded-none bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 font-black shadow-sm disabled:opacity-40 transition-colors flex items-center gap-1.5 cursor-pointer text-xs"
+                        title={pamSelectedSite === 'ALL_SITES' || pamSelectedSite === 'Select Site' || !pamSelectedSite ? 'Move all detections for this entire project to the Recycle Bin' : `Move all detections for site "${scopedSites.find(s => s.id === pamSelectedSite)?.name || pamSelectedSite}" across all recorders to the Recycle Bin`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                        <span>{pamSelectedSite === 'ALL_SITES' ? 'Delete All Project Detections' : pamSelectedRecorder !== 'All' ? 'Delete Recorder Detections' : 'Delete All Site Detections'}</span>
+                        <span>{pamSelectedSite === 'ALL_SITES' || pamSelectedSite === 'Select Site' || !pamSelectedSite ? 'Delete All Project Detections' : 'Delete All Site Detections'}</span>
                       </button>
                     </div>
                   )}
@@ -4381,7 +4380,7 @@ export default function PamAdminPage() {
 
       {/* Delete All Detections Modal */}
       {currentRole === 'Admin' && isDeleteAllModalOpen && (() => {
-        const isProjectWide = !siteToDeleteDetections && pamSelectedSite === 'ALL_SITES';
+        const isProjectWide = !siteToDeleteDetections && (pamSelectedSite === 'ALL_SITES' || !pamSelectedSite || pamSelectedSite === 'Select Site');
         const activeSiteName = isProjectWide 
           ? 'Entire Project (All Sites)' 
           : (siteToDeleteDetections 
@@ -4390,13 +4389,10 @@ export default function PamAdminPage() {
         const activeProjName = siteToDeleteDetections
           ? (projectsList.find(p => p.id === siteToDeleteDetections.projectId)?.title || siteToDeleteDetections.projectId)
           : (scopedProjects.find(p => p.id === pamSelectedProject)?.title || pamSelectedProject);
-        const activeRecorder = isProjectWide ? null : (siteToDeleteDetections
-          ? siteToDeleteDetections.recorderId
-          : (pamSelectedRecorder !== 'All' ? pamSelectedRecorder : null));
 
         return (
           <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
-            <div className="bg-white border border-slate-200 rounded-3xl shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden text-xs">
+            <div className="bg-white border border-slate-200 rounded-none shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden text-xs">
               
               {/* Modal Header */}
               <div className="p-6 bg-gradient-to-r from-rose-950 via-slate-900 to-rose-900 text-white relative shrink-0">
@@ -4404,18 +4400,22 @@ export default function PamAdminPage() {
                   type="button"
                   onClick={() => !isDeletingAll && setIsDeleteAllModalOpen(false)}
                   disabled={isDeletingAll}
-                  className="absolute top-4 right-4 p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition disabled:opacity-50"
+                  className="absolute top-4 right-4 p-2 rounded-none bg-white/10 hover:bg-white/20 text-white transition disabled:opacity-50"
                 >
                   <X className="w-4 h-4" />
                 </button>
                 <div className="flex items-center gap-2 mb-1">
-                  <div className="p-1.5 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/30">
+                  <div className="p-1.5 rounded-none bg-rose-500/20 text-rose-300 border border-rose-500/30">
                     <Trash2 className="w-4 h-4" />
                   </div>
-                  <h2 className="text-sm font-black tracking-tight text-white uppercase">Purge Detections Dataset</h2>
+                  <h2 className="text-sm font-black tracking-tight text-white uppercase">
+                    {isProjectWide ? 'Move Project Detections to Recycle Bin' : 'Move Site Detections to Recycle Bin'}
+                  </h2>
                 </div>
                 <p className="text-[11px] text-rose-200/80 font-medium">
-                  Permanently remove bioacoustic detection records from Supabase observatory datasets.
+                  {isProjectWide 
+                    ? `Move all detections across all sites and recorders in "${activeProjName}" to the Recycle Bin.` 
+                    : `Move all detections for site "${activeSiteName}" across all recorders to the Recycle Bin.`}
                 </p>
               </div>
 
@@ -4423,8 +4423,8 @@ export default function PamAdminPage() {
               <div className="p-6 space-y-4 overflow-y-auto flex-1">
                 
                 {/* Target Scope Card */}
-                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-                  <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Target Coordinates & Registry</div>
+                <div className="p-4 rounded-none bg-slate-50 border border-slate-200 space-y-2">
+                  <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Target Deletion Scope</div>
                   <div className="grid grid-cols-2 gap-3 text-xs">
                     <div>
                       <span className="text-[10px] text-slate-400 block font-bold">PROJECT</span>
@@ -4432,85 +4432,33 @@ export default function PamAdminPage() {
                     </div>
                     <div>
                       <span className="text-[10px] text-slate-400 block font-bold">SITE / SCOPE</span>
-                      <span className={`font-extrabold ${isProjectWide ? 'text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200' : 'text-slate-800'}`}>
+                      <span className={`font-extrabold ${isProjectWide ? 'text-rose-700 bg-rose-50 px-2 py-0.5 rounded-none border border-rose-200' : 'text-slate-800'}`}>
                         {activeSiteName}
                       </span>
                     </div>
                   </div>
-                  {activeRecorder && (
-                    <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between">
-                      <span className="text-[10px] text-slate-400 font-bold">RECORDER HARDWARE</span>
-                      <span className="font-mono font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-100">{activeRecorder}</span>
-                    </div>
-                  )}
                 </div>
 
-                {/* Scope Selection (if recorder exists) */}
-                {activeRecorder && (
-                  <div className="space-y-2">
-                    <label className="font-extrabold text-slate-700 block">Deletion Scope</label>
-                    <div className="space-y-1.5">
-                      <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
-                        <input
-                          type="radio"
-                          name="deleteAllScope"
-                          value="recorder"
-                          checked={deleteAllScope === 'recorder'}
-                          onChange={() => setDeleteAllScope('recorder')}
-                          className="mt-0.5 text-rose-600 focus:ring-rose-500"
-                        />
-                        <div className="text-xs">
-                          <span className="font-bold text-slate-900 block">Delete recorder &ldquo;{activeRecorder}&rdquo; only</span>
-                          <span className="text-[10px] text-slate-500">Only detections generated by this hardware unit at {activeSiteName} will be purged.</span>
-                        </div>
-                      </label>
-                      <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
-                        <input
-                          type="radio"
-                          name="deleteAllScope"
-                          value="site"
-                          checked={deleteAllScope === 'site'}
-                          onChange={() => setDeleteAllScope('site')}
-                          className="mt-0.5 text-rose-600 focus:ring-rose-500"
-                        />
-                        <div className="text-xs">
-                          <span className="font-bold text-slate-900 block">Delete ALL detections for site &ldquo;{activeSiteName}&rdquo;</span>
-                          <span className="text-[10px] text-slate-500">Purges detections for all recorders associated with this entire site location.</span>
-                        </div>
-                      </label>
-                    </div>
-                  </div>
-                )}
-
-                {/* Database Scope Notice */}
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
-                  <div>
-                    <span className="font-extrabold text-slate-900 block">Database Synchronization</span>
-                    <span className="text-[10px] text-slate-500">Automatically purges records across all related observatory tables in Supabase (raw PAM detections, hourly rollups, unified detections).</span>
-                  </div>
-                  <span className="font-mono text-[10px] font-bold px-2.5 py-1 rounded-md bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap ml-2">
-                    All Related DBs
-                  </span>
-                </div>
-
-                {/* Warning Callout */}
-                <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-100 flex items-start gap-2.5 text-rose-800">
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                {/* Recycle Bin Safe Retention Banner */}
+                <div className="p-3.5 rounded-none bg-amber-50 border border-amber-200 flex items-start gap-2.5 text-amber-900">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                   <div className="text-[11px] leading-relaxed">
-                    <strong className="font-bold">Permanent Deletion:</strong> This action cannot be reversed. All raw acoustic event detections, species identifications, and confidence scores {isProjectWide ? 'for ALL sites in this project' : 'for this site'} will be permanently removed.
+                    <strong className="font-bold">30-Day Safe Retention:</strong> Records are moved to the <strong>Recycle Bin</strong> where they can be restored at any time within 30 days. After 30 days or if manually emptied from the Recycle Bin, all server data and audio references are permanently wiped with zero waste storage.
                   </div>
                 </div>
 
                 {/* Confirmation Checkbox */}
-                <label className="flex items-center gap-2.5 p-2 cursor-pointer select-none">
+                <label className="flex items-center gap-2.5 p-2 cursor-pointer select-none border border-slate-200 hover:bg-slate-50">
                   <input
                     type="checkbox"
                     checked={deleteAllConfirmed}
                     onChange={(e) => setDeleteAllConfirmed(e.target.checked)}
-                    className="w-4 h-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer"
+                    className="w-4 h-4 rounded-none border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer"
                   />
                   <span className="font-bold text-slate-800 text-xs">
-                    I confirm that I want to delete all matching detections from Supabase.
+                    {isProjectWide 
+                      ? `I confirm that I want to move all detections in project "${activeProjName}" to the Recycle Bin.` 
+                      : `I confirm that I want to move all detections for site "${activeSiteName}" to the Recycle Bin.`}
                   </span>
                 </label>
               </div>
@@ -4521,7 +4469,7 @@ export default function PamAdminPage() {
                   type="button"
                   onClick={() => setIsDeleteAllModalOpen(false)}
                   disabled={isDeletingAll}
-                  className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition disabled:opacity-50"
+                  className="px-4 py-2 rounded-none border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition disabled:opacity-50"
                 >
                   Cancel
                 </button>
@@ -4529,17 +4477,17 @@ export default function PamAdminPage() {
                   type="button"
                   onClick={handleExecuteDeleteAllDetections}
                   disabled={!deleteAllConfirmed || isDeletingAll}
-                  className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs shadow-md shadow-rose-600/20 disabled:opacity-40 transition flex items-center gap-2"
+                  className="px-5 py-2 rounded-none bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs shadow-md shadow-rose-600/20 disabled:opacity-40 transition flex items-center gap-2"
                 >
                   {isDeletingAll ? (
                     <>
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      <span>Purging Data...</span>
+                      <span>Moving to Recycle Bin...</span>
                     </>
                   ) : (
                     <>
                       <Trash2 className="w-3.5 h-3.5" />
-                      <span>{isProjectWide ? 'Confirm & Delete All Project Detections' : 'Confirm & Delete All Detections'}</span>
+                      <span>{isProjectWide ? 'Yes, Move All Project Detections to Bin' : 'Yes, Move Site Detections to Bin'}</span>
                     </>
                   )}
                 </button>
