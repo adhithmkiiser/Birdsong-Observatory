@@ -27,6 +27,64 @@ const COLORS = [
   '#8b5cf6', '#06b6d4', '#f97316', '#ec4899'
 ];
 
+// ── Statistical Functions (Mann-Whitney U Test) ──────────────────────────
+function stdNormalCDF(x: number): number {
+  const t = 1 / (1 + 0.2316419 * Math.abs(x));
+  const d = 0.39894228 * Math.exp(-x * x / 2);
+  const p = d * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  return x >= 0 ? 1 - p : p;
+}
+
+function calculateMannWhitney(lcValues: number[], liValues: number[]) {
+  const nLC = lcValues.length;
+  const nLI = liValues.length;
+  if (nLC === 0 || nLI === 0) {
+    return { uStat: null, pValue: null, significance: 'No data', interpretation: 'Insufficient data for statistical comparison.' };
+  }
+  const combined = [
+    ...lcValues.map(v => ({ val: v, group: 'LC' })),
+    ...liValues.map(v => ({ val: v, group: 'LI' }))
+  ].sort((a, b) => a.val - b.val);
+
+  let ranks: number[] = new Array(combined.length).fill(0);
+  let i = 0;
+  while (i < combined.length) {
+    let j = i;
+    while (j < combined.length && combined[j].val === combined[i].val) j++;
+    const avgRank = (i + 1 + j) / 2;
+    for (let k = i; k < j; k++) ranks[k] = avgRank;
+    i = j;
+  }
+
+  let rankSumLC = 0;
+  for (let k = 0; k < combined.length; k++) {
+    if (combined[k].group === 'LC') rankSumLC += ranks[k];
+  }
+
+  const uLC = nLC * nLI + (nLC * (nLC + 1)) / 2 - rankSumLC;
+  const uLI = nLC * nLI - uLC;
+  const uStat = Math.min(uLC, uLI);
+  const meanU = (nLC * nLI) / 2;
+  const sdU = Math.sqrt((nLC * nLI * (nLC + nLI + 1)) / 12);
+
+  let pValue: number | null = null;
+  let significance = 'ns';
+  if (sdU > 0) {
+    const z = (uStat - meanU + 0.5) / sdU;
+    pValue = 2 * stdNormalCDF(z);
+    if (pValue < 0.001) significance = '*** (p<0.001)';
+    else if (pValue < 0.01) significance = '** (p<0.01)';
+    else if (pValue < 0.05) significance = '* (p<0.05)';
+    else significance = `ns (p=${pValue.toFixed(3)})`;
+  }
+  const isSig = pValue !== null && pValue < 0.05;
+  const interpretation = isSig
+    ? `U = ${uStat}; p = ${pValue?.toFixed(3)}. The difference in species richness between habitats is statistically significant.`
+    : `U = ${uStat}; p = ${pValue !== null ? pValue.toFixed(3) : 'N/A'}. The difference is not statistically significant.`;
+
+  return { uStat, pValue, significance, interpretation };
+}
+
 function getHabitatColor(habitat?: string) {
   if (habitat === 'LC') return '#10b981';
   if (habitat === 'LI') return '#ef4444';
@@ -180,7 +238,8 @@ const AnalysisCharts = forwardRef<AnalysisChartsHandle, AnalysisChartsProps>(fun
     const li = values.filter(v => v.habitat === 'LI').map(v => v.value);
     const lcMean = lc.length ? lc.reduce((a, b) => a + b, 0) / lc.length : 0;
     const liMean = li.length ? li.reduce((a, b) => a + b, 0) / li.length : 0;
-    return { lcMean, liMean, lcCount: lc.length, liCount: li.length, diff: lcMean - liMean };
+    const mw = calculateMannWhitney(lc, li);
+    return { lcMean, liMean, lcCount: lc.length, liCount: li.length, diff: lcMean - liMean, mw };
   }, [recs, siteRichness]);
 
   const richnessOption = useMemo(() => {
@@ -469,9 +528,11 @@ const AnalysisCharts = forwardRef<AnalysisChartsHandle, AnalysisChartsProps>(fun
 
                 <div>
                   <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b' }}>Mann-Whitney U Test (Significance)</div>
-                  <div style={{ fontSize: '1.25rem', fontWeight: 800, marginTop: '0.25rem' }}>ns (p=0.210)</div>
+                  <div style={{ fontSize: '1.25rem', fontWeight: 800, marginTop: '0.25rem', color: richnessStats.mw.pValue !== null && richnessStats.mw.pValue < 0.05 ? '#15803d' : '#1e293b' }}>
+                    {richnessStats.mw.significance}
+                  </div>
                   <div style={{ fontSize: '0.7rem', color: '#64748b' }}>
-                    U = 6; p = 0.210. The difference is not statistically significant.
+                    {richnessStats.mw.interpretation}
                   </div>
                 </div>
               </div>
