@@ -40,27 +40,29 @@ export async function POST(req: NextRequest) {
     }
 
     // Standardize site payload for public.sites schema
-    const siteId = siteData.site_id || siteData.site_name || siteData.name || siteData.unique_site_id;
-    const uniqueSiteId = siteData.unique_site_id || (targetProj ? `${targetProj}_${siteId}` : siteId);
+    const siteId = siteData.site_id || siteData.site_name || siteData.name;
+    const recorderId = siteData.recorder_id || null;
+    const uniqueSiteId = siteData.unique_site_id || 
+      (siteData.id && typeof siteData.id === 'string' && siteData.id.includes('_') 
+        ? siteData.id 
+        : `${targetProj}_${siteId}${recorderId ? `_${recorderId}` : ''}`);
 
     const sitePayload: any = {
       project_id: targetProj,
-      site_id: siteId,
+      site_id: siteId || uniqueSiteId,
       unique_site_id: uniqueSiteId,
       name: siteData.name || siteData.site_name || siteId,
-      elevation: siteData.elevation !== undefined ? Number(siteData.elevation) : null,
+      elevation: siteData.elevation !== undefined && siteData.elevation !== '' ? Number(siteData.elevation) : null,
       status: siteData.status || 'Active',
-      habitat_type: siteData.habitat_type || siteData.habitat || null,
-      recorder_id: siteData.recorder_id || null,
-      latitude: siteData.latitude !== undefined ? Number(siteData.latitude) : (siteData.lat !== undefined ? Number(siteData.lat) : null),
-      longitude: siteData.longitude !== undefined ? Number(siteData.longitude) : (siteData.long !== undefined ? Number(siteData.long) : (siteData.lng !== undefined ? Number(siteData.lng) : null)),
+      habitat_type: siteData.habitat_type || siteData.habitat || (recorderId && recorderId.toUpperCase().startsWith('LC') ? 'LC' : recorderId && recorderId.toUpperCase().startsWith('CS') ? 'CS' : 'LI'),
+      recorder_id: recorderId,
+      latitude: siteData.latitude !== undefined && siteData.latitude !== null ? Number(siteData.latitude) : (siteData.lat !== undefined && siteData.lat !== null ? Number(siteData.lat) : null),
+      longitude: siteData.longitude !== undefined && siteData.longitude !== null ? Number(siteData.longitude) : (siteData.long !== undefined && siteData.long !== null ? Number(siteData.long) : (siteData.lng !== undefined && siteData.lng !== null ? Number(siteData.lng) : null)),
       has_shapefile: Boolean(siteData.has_shapefile || siteData.shapefile_url),
       shapefile_url: siteData.shapefile_url || null
     };
 
-    if (siteData.id) sitePayload.id = siteData.id;
-
-    // Insert or update in public.sites
+    // NOTE: We deliberately do NOT set sitePayload.id because public.sites.id is GENERATED ALWAYS AS IDENTITY!
     const { data, error } = await supabaseAdmin
       .from('sites')
       .upsert([sitePayload], { onConflict: 'unique_site_id' })
@@ -88,12 +90,14 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ error: 'Site ID is required' }, { status: 400 });
     }
 
-    // Fetch existing site to verify permissions
-    const { data: existingSite } = await supabaseAdmin
-      .from('sites')
-      .select('*')
-      .or(`id.eq.${!isNaN(Number(id)) ? Number(id) : 0},unique_site_id.eq."${id}"`)
-      .maybeSingle();
+    // Look up site by ID (number) or unique_site_id (string)
+    let query = supabaseAdmin.from('sites').select('*');
+    if (!isNaN(Number(id))) {
+      query = query.or(`id.eq.${Number(id)},unique_site_id.eq."${id}"`);
+    } else {
+      query = query.or(`unique_site_id.eq."${id}",unique_site_id.eq."tst_lantana_${id}"`);
+    }
+    const { data: existingSite } = await query.maybeSingle();
 
     const targetProjId = updateData.project_id || existingSite?.project_id || (table === 'lantana_sites' ? 'tst_lantana' : '');
     const targetSiteName = existingSite?.name || existingSite?.site_id || id;
@@ -108,51 +112,48 @@ export async function PUT(req: NextRequest) {
     // Standardize update payload for public.sites schema
     const siteUpdatePayload: any = {};
     if (updateData.name !== undefined) siteUpdatePayload.name = updateData.name;
-    if (updateData.site_name !== undefined) siteUpdatePayload.name = updateData.site_name;
-    if (updateData.elevation !== undefined) siteUpdatePayload.elevation = Number(updateData.elevation);
+    if (updateData.site_name !== undefined) {
+      siteUpdatePayload.name = updateData.site_name;
+      siteUpdatePayload.site_id = updateData.site_name;
+    }
+    if (updateData.elevation !== undefined && updateData.elevation !== '') siteUpdatePayload.elevation = Number(updateData.elevation);
     if (updateData.recorder_id !== undefined) siteUpdatePayload.recorder_id = updateData.recorder_id;
     if (updateData.project_id !== undefined) siteUpdatePayload.project_id = updateData.project_id;
-    if (updateData.latitude !== undefined) siteUpdatePayload.latitude = Number(updateData.latitude);
-    else if (updateData.lat !== undefined) siteUpdatePayload.latitude = Number(updateData.lat);
-    if (updateData.longitude !== undefined) siteUpdatePayload.longitude = Number(updateData.longitude);
-    else if (updateData.long !== undefined) siteUpdatePayload.longitude = Number(updateData.long);
-    else if (updateData.lng !== undefined) siteUpdatePayload.longitude = Number(updateData.lng);
+    if (updateData.habitat_type !== undefined) siteUpdatePayload.habitat_type = updateData.habitat_type;
+    if (updateData.latitude !== undefined && updateData.latitude !== null) siteUpdatePayload.latitude = Number(updateData.latitude);
+    else if (updateData.lat !== undefined && updateData.lat !== null) siteUpdatePayload.latitude = Number(updateData.lat);
+    if (updateData.longitude !== undefined && updateData.longitude !== null) siteUpdatePayload.longitude = Number(updateData.longitude);
+    else if (updateData.long !== undefined && updateData.long !== null) siteUpdatePayload.longitude = Number(updateData.long);
+    else if (updateData.lng !== undefined && updateData.lng !== null) siteUpdatePayload.longitude = Number(updateData.lng);
 
-    // Standardize update payload for public.lantana_sites schema if applicable
-    const isLantana = table === 'lantana_sites' || targetProjId === 'tst_lantana' || String(id).includes('tst_lantana');
-    if (isLantana) {
-      const lantanaPayload: any = {};
-      if (updateData.site_name !== undefined) lantanaPayload.site_name = updateData.site_name;
-      else if (updateData.name !== undefined) lantanaPayload.site_name = updateData.name;
-      if (updateData.lat !== undefined) lantanaPayload.lat = Number(updateData.lat);
-      else if (updateData.latitude !== undefined) lantanaPayload.lat = Number(updateData.latitude);
-      if (updateData.long !== undefined) lantanaPayload.long = Number(updateData.long);
-      else if (updateData.longitude !== undefined) lantanaPayload.long = Number(updateData.longitude);
-      else if (updateData.lng !== undefined) lantanaPayload.long = Number(updateData.lng);
-      if (updateData.recorder_id !== undefined) lantanaPayload.recorder_id = updateData.recorder_id;
-
-      if (Object.keys(lantanaPayload).length > 0) {
-        await supabaseAdmin
-          .from('lantana_sites')
-          .update(lantanaPayload)
-          .or(`id.eq."${id}",id.eq."tst_lantana_${id}"`);
-      }
-    }
-
-    let resultData = null;
-    if (Object.keys(siteUpdatePayload).length > 0 && existingSite) {
+    if (existingSite) {
       const { data, error } = await supabaseAdmin
         .from('sites')
         .update(siteUpdatePayload)
         .eq('id', existingSite.id)
         .select()
-        .maybeSingle();
+        .single();
 
-      if (error && !isLantana) throw error;
-      resultData = data;
+      if (error) throw error;
+      return NextResponse.json(data);
+    } else {
+      const uniqueSiteId = typeof id === 'string' && id.includes('_') ? id : `${targetProjId}_${id}`;
+      const newPayload = {
+        project_id: targetProjId,
+        site_id: updateData.site_name || updateData.name || id,
+        unique_site_id: uniqueSiteId,
+        name: updateData.name || updateData.site_name || id,
+        ...siteUpdatePayload
+      };
+      delete newPayload.id;
+      const { data, error } = await supabaseAdmin
+        .from('sites')
+        .upsert([newPayload], { onConflict: 'unique_site_id' })
+        .select()
+        .single();
+      if (error) throw error;
+      return NextResponse.json(data);
     }
-
-    return NextResponse.json(resultData || { success: true });
   } catch (error: any) {
     console.error('[sites/PUT] Error:', error);
     return NextResponse.json({ error: error.message }, { status: 400 });
