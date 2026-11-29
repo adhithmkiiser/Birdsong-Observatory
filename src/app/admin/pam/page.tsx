@@ -1295,7 +1295,21 @@ export default function PamAdminPage() {
   // Handler: Parse CSV Filename for Site Code
   const handleCsvFilePicker = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
-      const filesArr = Array.from(e.target.files);
+      // Filter out BirdNET analysis parameters, config files, and non-detection CSVs
+      const filesArr = Array.from(e.target.files).filter(f => {
+        const lower = f.name.toLowerCase();
+        if (lower.includes('analysis_params') || lower.includes('analysis_parameters') || lower.includes('config') || lower.includes('metadata')) {
+          return false;
+        }
+        return true;
+      });
+
+      if (filesArr.length === 0) {
+        alert('No valid detection CSV files found in the selection. Analysis parameter files (e.g. BirdNET_analysis_params.csv) are automatically skipped.');
+        setUploadFiles([]);
+        return;
+      }
+
       setUploadFiles(filesArr);
 
       const filename = filesArr[0].name;
@@ -1368,6 +1382,12 @@ export default function PamAdminPage() {
           const fileIdx = findHeader(header, 'File');
 
           if (commonNameIdx === -1 || confidenceIdx === -1) {
+            // If it's a known non-detection file (e.g. analysis params/settings/metadata), silently skip it
+            const lowerName = file.name.toLowerCase();
+            if (lowerName.includes('param') || lowerName.includes('config') || lowerName.includes('setting') || lowerName.includes('metadata')) {
+              console.warn(`Skipping non-detection file: ${file.name}`);
+              continue;
+            }
             alert(`File ${file.name} is missing 'Common Name' or 'Confidence' column. Columns found: ${header.join(', ')}`);
             continue;
           }
