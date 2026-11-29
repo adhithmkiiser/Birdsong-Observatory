@@ -105,15 +105,54 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized to edit this site' }, { status: 403 });
     }
 
-    const { data, error } = await supabaseAdmin
-      .from('sites')
-      .update(updateData)
-      .eq('id', existingSite?.id || id)
-      .select()
-      .single();
+    // Standardize update payload for public.sites schema
+    const siteUpdatePayload: any = {};
+    if (updateData.name !== undefined) siteUpdatePayload.name = updateData.name;
+    if (updateData.site_name !== undefined) siteUpdatePayload.name = updateData.site_name;
+    if (updateData.elevation !== undefined) siteUpdatePayload.elevation = Number(updateData.elevation);
+    if (updateData.recorder_id !== undefined) siteUpdatePayload.recorder_id = updateData.recorder_id;
+    if (updateData.project_id !== undefined) siteUpdatePayload.project_id = updateData.project_id;
+    if (updateData.latitude !== undefined) siteUpdatePayload.latitude = Number(updateData.latitude);
+    else if (updateData.lat !== undefined) siteUpdatePayload.latitude = Number(updateData.lat);
+    if (updateData.longitude !== undefined) siteUpdatePayload.longitude = Number(updateData.longitude);
+    else if (updateData.long !== undefined) siteUpdatePayload.longitude = Number(updateData.long);
+    else if (updateData.lng !== undefined) siteUpdatePayload.longitude = Number(updateData.lng);
 
-    if (error) throw error;
-    return NextResponse.json(data);
+    // Standardize update payload for public.lantana_sites schema if applicable
+    const isLantana = table === 'lantana_sites' || targetProjId === 'tst_lantana' || String(id).includes('tst_lantana');
+    if (isLantana) {
+      const lantanaPayload: any = {};
+      if (updateData.site_name !== undefined) lantanaPayload.site_name = updateData.site_name;
+      else if (updateData.name !== undefined) lantanaPayload.site_name = updateData.name;
+      if (updateData.lat !== undefined) lantanaPayload.lat = Number(updateData.lat);
+      else if (updateData.latitude !== undefined) lantanaPayload.lat = Number(updateData.latitude);
+      if (updateData.long !== undefined) lantanaPayload.long = Number(updateData.long);
+      else if (updateData.longitude !== undefined) lantanaPayload.long = Number(updateData.longitude);
+      else if (updateData.lng !== undefined) lantanaPayload.long = Number(updateData.lng);
+      if (updateData.recorder_id !== undefined) lantanaPayload.recorder_id = updateData.recorder_id;
+
+      if (Object.keys(lantanaPayload).length > 0) {
+        await supabaseAdmin
+          .from('lantana_sites')
+          .update(lantanaPayload)
+          .or(`id.eq."${id}",id.eq."tst_lantana_${id}"`);
+      }
+    }
+
+    let resultData = null;
+    if (Object.keys(siteUpdatePayload).length > 0 && existingSite) {
+      const { data, error } = await supabaseAdmin
+        .from('sites')
+        .update(siteUpdatePayload)
+        .eq('id', existingSite.id)
+        .select()
+        .maybeSingle();
+
+      if (error && !isLantana) throw error;
+      resultData = data;
+    }
+
+    return NextResponse.json(resultData || { success: true });
   } catch (error: any) {
     console.error('[sites/PUT] Error:', error);
     return NextResponse.json({ error: error.message }, { status: 400 });
