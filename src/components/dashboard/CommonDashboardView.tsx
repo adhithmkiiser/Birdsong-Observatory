@@ -379,14 +379,14 @@ export default function CommonDashboardView({
       visibleStations
         .filter(s => String(s.station_name || '').toLowerCase() === normSite)
         .forEach(s => {
-          if (s.recorder_id) candidateRecorders.add(String(s.recorder_id).toUpperCase());
+          if (s.recorder_id) candidateRecorders.add(String(s.recorder_id));
         });
 
       // 2. Recorders from recorders_registry matching site
       recordersRegistryList
         .filter(r => String(r.site_name || '').toLowerCase() === normSite)
         .forEach(r => {
-          if (r.recorder_id) candidateRecorders.add(String(r.recorder_id).toUpperCase());
+          if (r.recorder_id) candidateRecorders.add(String(r.recorder_id));
         });
 
       // 3. Fallback to Rec_01 if none registered
@@ -396,7 +396,7 @@ export default function CommonDashboardView({
     } else {
       // All survey sites: collect all recorders in the project
       visibleStations.forEach(s => {
-        if (s.recorder_id) candidateRecorders.add(String(s.recorder_id).toUpperCase());
+        if (s.recorder_id) candidateRecorders.add(String(s.recorder_id));
       });
       recordersRegistryList
         .filter(r => {
@@ -407,7 +407,7 @@ export default function CommonDashboardView({
           return r.site_name && projectSiteNames.has(String(r.site_name).toLowerCase());
         })
         .forEach(r => {
-          if (r.recorder_id) candidateRecorders.add(String(r.recorder_id).toUpperCase());
+          if (r.recorder_id) candidateRecorders.add(String(r.recorder_id));
         });
     }
 

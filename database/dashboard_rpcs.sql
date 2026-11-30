@@ -4,257 +4,216 @@
 
 -- 1. get_dashboard_stats
 CREATE OR REPLACE FUNCTION public.get_dashboard_stats(
-    p_project_names text[] DEFAULT NULL,
-    p_site_name text DEFAULT 'ALL_SITES',
-    p_recorder_name text DEFAULT 'ALL_RECORDERS',
+    p_project_names text[] DEFAULT NULL::text[], 
+    p_site_name text DEFAULT 'ALL_SITES'::text, 
+    p_recorder_name text DEFAULT 'ALL_RECORDERS'::text, 
     p_confidence double precision DEFAULT 0.50
 )
 RETURNS json
 LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public
-AS $$
-DECLARE
-    result json;
+STABLE SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $func$
+DECLARE result json;
 BEGIN
-    WITH filtered_rollup AS (
-        SELECT 
-            r.species_id,
-            sp.common_name,
-            r.day,
-            r.hour,
-            r.n_calls,
-            r.max_conf
-        FROM public.detection_hourly_rollup r
-        JOIN public.species sp ON sp.id = r.species_id
-        JOIN public.sites_new st ON st.id = r.site_id
-        WHERE r.max_conf >= p_confidence
-          AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names) OR st.name = ANY(p_project_names))
-          AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name)
-          AND sp.common_name != 'nocall'
-    ),
-    totals AS (
-        SELECT 
-            COALESCE(SUM(n_calls), 0)::BIGINT AS total_detections,
-            COUNT(DISTINCT species_id)::BIGINT AS unique_species
-        FROM filtered_rollup
-    ),
-    species_counts AS (
-        SELECT common_name, SUM(n_calls) AS cnt
-        FROM filtered_rollup
-        GROUP BY common_name
-    ),
-    bird_of_year AS (
-        SELECT common_name, cnt FROM species_counts ORDER BY cnt DESC LIMIT 1
-    ),
-    rarest_find AS (
-        SELECT common_name, cnt FROM species_counts ORDER BY cnt ASC LIMIT 1
-    ),
-    date_counts AS (
-        SELECT day, SUM(n_calls) AS cnt
-        FROM filtered_rollup
-        GROUP BY day
-        ORDER BY cnt DESC LIMIT 1
-    ),
-    night_owls AS (
-        SELECT common_name, SUM(n_calls) AS cnt
-        FROM filtered_rollup
-        WHERE hour >= 20 OR hour < 5
-        GROUP BY common_name
-        ORDER BY cnt DESC LIMIT 1
-    )
-    SELECT json_build_object(
-        'total_detections', COALESCE((SELECT total_detections FROM totals), 0),
-        'unique_species', COALESCE((SELECT unique_species FROM totals), 0),
-        'bird_of_year_name', COALESCE((SELECT common_name FROM bird_of_year), 'No detection'),
-        'bird_of_year_count', COALESCE((SELECT cnt FROM bird_of_year), 0),
-        'rarest_find_name', COALESCE((SELECT common_name FROM rarest_find), 'No detection'),
-        'rarest_find_count', COALESCE((SELECT cnt FROM rarest_find), 0),
-        'busiest_day_date', COALESCE(to_char((SELECT day FROM date_counts), 'YYYY-MM-DD'), '-'),
-        'busiest_day_count', COALESCE((SELECT cnt FROM date_counts), 0),
-        'dawn_champion_name', COALESCE((SELECT common_name FROM bird_of_year), 'No detection'),
-        'night_owl_name', COALESCE((SELECT common_name FROM night_owls), 'No detection'),
-        'night_owl_count', COALESCE((SELECT cnt FROM night_owls), 0)
-    ) INTO result;
-
-    RETURN result;
-END;
-$$;
+  WITH f AS (
+    SELECT r.species_id, sp.common_name, r.day, r.hour, r.n_calls
+    FROM public.detection_hourly_rollup r
+    JOIN public.species sp ON sp.id = r.species_id
+    JOIN public.sites st ON st.id = r.site_pk
+    JOIN public.projects pr ON pr.id = r.project_id
+    WHERE r.conf_band >= public.conf_band_min(p_confidence)
+      AND (pr.public_visible OR public.is_service())
+      AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names) OR pr.name = ANY(p_project_names) OR st.site_id = ANY(p_project_names))
+      AND (p_site_name = 'ALL_SITES' OR st.site_id = p_site_name OR st.name = p_site_name)
+      AND (
+        p_recorder_name = 'ALL_RECORDERS' 
+        OR LOWER(st.recorder_id) = LOWER(p_recorder_name)
+        OR st.recorder_id ILIKE p_recorder_name || '%'
+        OR p_recorder_name ILIKE st.recorder_id || '%'
+        OR st.unique_site_id ILIKE '%_' || p_recorder_name || '%'
+        OR st.unique_site_id ILIKE '%_' || p_recorder_name
+      )
+      AND sp.common_name <> 'nocall'
+  ),
+  totals AS (SELECT COALESCE(SUM(n_calls),0)::bigint AS total_detections, COUNT(DISTINCT species_id)::bigint AS unique_species FROM f),
+  sc AS (SELECT common_name, SUM(n_calls) AS cnt FROM f GROUP BY common_name),
+  boy AS (SELECT common_name, cnt FROM sc ORDER BY cnt DESC LIMIT 1),
+  rare AS (SELECT common_name, cnt FROM sc ORDER BY cnt ASC LIMIT 1),
+  dc AS (SELECT day, SUM(n_calls) AS cnt FROM f GROUP BY day ORDER BY cnt DESC LIMIT 1),
+  owl AS (SELECT common_name, SUM(n_calls) AS cnt FROM f WHERE hour >= 20 OR hour < 5 GROUP BY common_name ORDER BY cnt DESC LIMIT 1)
+  SELECT json_build_object(
+    'total_detections', COALESCE((SELECT total_detections FROM totals),0),
+    'unique_species', COALESCE((SELECT unique_species FROM totals),0),
+    'bird_of_year_name', COALESCE((SELECT common_name FROM boy),'No detection'),
+    'bird_of_year_count', COALESCE((SELECT cnt FROM boy),0),
+    'rarest_find_name', COALESCE((SELECT common_name FROM rare),'No detection'),
+    'rarest_find_count', COALESCE((SELECT cnt FROM rare),0),
+    'busiest_day_date', COALESCE(to_char((SELECT day FROM dc),'YYYY-MM-DD'),'-'),
+    'busiest_day_count', COALESCE((SELECT cnt FROM dc),0),
+    'dawn_champion_name', COALESCE((SELECT common_name FROM boy),'No detection'),
+    'night_owl_name', COALESCE((SELECT common_name FROM owl),'No detection'),
+    'night_owl_count', COALESCE((SELECT cnt FROM owl),0)) INTO result;
+  RETURN result;
+END $func$;
 
 -- 2. get_map_sites_data
 CREATE OR REPLACE FUNCTION public.get_map_sites_data(
-    p_project_names text[] DEFAULT NULL,
-    p_site_name text DEFAULT 'ALL_SITES',
-    p_recorder_name text DEFAULT 'ALL_RECORDERS',
+    p_project_names text[] DEFAULT NULL::text[],
+    p_site_name text DEFAULT 'ALL_SITES'::text,
+    p_recorder_name text DEFAULT 'ALL_RECORDERS'::text,
     p_confidence double precision DEFAULT 0.50
 )
 RETURNS TABLE(site_name text, detections_count bigint, species_count bigint)
 LANGUAGE sql
-SECURITY DEFINER
-SET search_path = public
-AS $$
+STABLE SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $func$
     SELECT 
         st.name AS site_name, 
         SUM(r.n_calls)::BIGINT AS detections_count, 
         COUNT(DISTINCT CASE WHEN sp.common_name != 'nocall' THEN r.species_id END)::BIGINT AS species_count
     FROM public.detection_hourly_rollup r
-    JOIN public.sites_new st ON st.id = r.site_id
+    JOIN public.sites st ON st.id = r.site_pk
     JOIN public.species sp ON sp.id = r.species_id
-    WHERE r.max_conf >= p_confidence
-      AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names) OR st.name = ANY(p_project_names))
-      AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name)
+    WHERE r.conf_band >= public.conf_band_min(p_confidence)
+      AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names))
+      AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name OR st.unique_site_id = p_site_name)
+      AND (
+        p_recorder_name = 'ALL_RECORDERS' 
+        OR LOWER(st.recorder_id) = LOWER(p_recorder_name)
+        OR st.recorder_id ILIKE p_recorder_name || '%'
+        OR p_recorder_name ILIKE st.recorder_id || '%'
+        OR st.unique_site_id ILIKE '%_' || p_recorder_name || '%'
+        OR st.unique_site_id ILIKE '%_' || p_recorder_name
+      )
     GROUP BY st.name;
-$$;
+$func$;
 
 -- 3. get_trend_data
 CREATE OR REPLACE FUNCTION public.get_trend_data(
     p_species text[],
-    p_project_names text[] DEFAULT NULL,
-    p_site_name text DEFAULT 'ALL_SITES',
-    p_recorder_name text DEFAULT 'ALL_RECORDERS',
+    p_project_names text[] DEFAULT NULL::text[],
+    p_site_name text DEFAULT 'ALL_SITES'::text,
+    p_recorder_name text DEFAULT 'ALL_RECORDERS'::text,
     p_confidence double precision DEFAULT 0.50
 )
 RETURNS TABLE(detection_date date, common_name text, detection_count bigint)
 LANGUAGE sql
-SECURITY DEFINER
-SET search_path = public
-AS $$
+STABLE SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $func$
     SELECT 
         r.day AS detection_date, 
         sp.common_name, 
         SUM(r.n_calls)::BIGINT AS detection_count
     FROM public.detection_hourly_rollup r
     JOIN public.species sp ON sp.id = r.species_id
-    JOIN public.sites_new st ON st.id = r.site_id
-    WHERE r.max_conf >= p_confidence
-      AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names) OR st.name = ANY(p_project_names))
-      AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name)
+    JOIN public.sites st ON st.id = r.site_pk
+    WHERE r.conf_band >= public.conf_band_min(p_confidence)
+      AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names))
+      AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name OR st.unique_site_id = p_site_name)
+      AND (
+        p_recorder_name = 'ALL_RECORDERS' 
+        OR LOWER(st.recorder_id) = LOWER(p_recorder_name)
+        OR st.recorder_id ILIKE p_recorder_name || '%'
+        OR p_recorder_name ILIKE st.recorder_id || '%'
+        OR st.unique_site_id ILIKE '%_' || p_recorder_name || '%'
+        OR st.unique_site_id ILIKE '%_' || p_recorder_name
+      )
       AND sp.common_name = ANY(p_species)
     GROUP BY r.day, sp.common_name
     ORDER BY r.day ASC;
-$$;
+$func$;
 
 -- 4. get_top_species
 CREATE OR REPLACE FUNCTION public.get_top_species(
     p_limit integer DEFAULT 8,
-    p_project_names text[] DEFAULT NULL,
-    p_site_name text DEFAULT 'ALL_SITES',
-    p_recorder_name text DEFAULT 'ALL_RECORDERS',
+    p_project_names text[] DEFAULT NULL::text[],
+    p_site_name text DEFAULT 'ALL_SITES'::text,
+    p_recorder_name text DEFAULT 'ALL_RECORDERS'::text,
     p_confidence double precision DEFAULT 0.50
 )
 RETURNS TABLE(common_name text, count bigint)
 LANGUAGE sql
-SECURITY DEFINER
-SET search_path = public
-AS $$
+STABLE SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $func$
     SELECT 
         sp.common_name, 
         SUM(r.n_calls)::BIGINT AS count
     FROM public.detection_hourly_rollup r
     JOIN public.species sp ON sp.id = r.species_id
-    JOIN public.sites_new st ON st.id = r.site_id
-    WHERE r.max_conf >= p_confidence
-      AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names) OR st.name = ANY(p_project_names))
-      AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name)
+    JOIN public.sites st ON st.id = r.site_pk
+    WHERE r.conf_band >= public.conf_band_min(p_confidence)
+      AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names))
+      AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name OR st.unique_site_id = p_site_name)
+      AND (
+        p_recorder_name = 'ALL_RECORDERS' 
+        OR LOWER(st.recorder_id) = LOWER(p_recorder_name)
+        OR st.recorder_id ILIKE p_recorder_name || '%'
+        OR p_recorder_name ILIKE st.recorder_id || '%'
+        OR st.unique_site_id ILIKE '%_' || p_recorder_name || '%'
+        OR st.unique_site_id ILIKE '%_' || p_recorder_name
+      )
       AND sp.common_name != 'nocall'
     GROUP BY sp.common_name
     ORDER BY count DESC
     LIMIT p_limit;
-$$;
+$func$;
 
 -- 5. get_diversity_data
 CREATE OR REPLACE FUNCTION public.get_diversity_data(
-    p_project_names text[] DEFAULT NULL,
-    p_site_name text DEFAULT 'ALL_SITES',
-    p_recorder_name text DEFAULT 'ALL_RECORDERS',
+    p_project_names text[] DEFAULT NULL::text[],
+    p_site_name text DEFAULT 'ALL_SITES'::text,
+    p_recorder_name text DEFAULT 'ALL_RECORDERS'::text,
     p_confidence double precision DEFAULT 0.50,
-    p_year text DEFAULT NULL,
-    p_month text DEFAULT NULL
+    p_year text DEFAULT NULL::text,
+    p_month text DEFAULT NULL::text
 )
 RETURNS TABLE(day text, unique_species_count bigint)
 LANGUAGE sql
-SECURITY DEFINER
-SET search_path = public
-AS $$
+STABLE SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $func$
     SELECT 
         substring(r.day::text from 9 for 2) AS day,
         COUNT(DISTINCT r.species_id)::BIGINT AS unique_species_count
     FROM public.detection_hourly_rollup r
-    JOIN public.sites_new st ON st.id = r.site_id
+    JOIN public.sites st ON st.id = r.site_pk
     JOIN public.species sp ON sp.id = r.species_id
-    WHERE r.max_conf >= p_confidence
-      AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names) OR st.name = ANY(p_project_names))
-      AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name)
+    WHERE r.conf_band >= public.conf_band_min(p_confidence)
+      AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names))
+      AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name OR st.unique_site_id = p_site_name)
+      AND (
+        p_recorder_name = 'ALL_RECORDERS' 
+        OR LOWER(st.recorder_id) = LOWER(p_recorder_name)
+        OR st.recorder_id ILIKE p_recorder_name || '%'
+        OR p_recorder_name ILIKE st.recorder_id || '%'
+        OR st.unique_site_id ILIKE '%_' || p_recorder_name || '%'
+        OR st.unique_site_id ILIKE '%_' || p_recorder_name
+      )
       AND sp.common_name != 'nocall'
       AND (p_year IS NULL OR substring(r.day::text from 1 for 4) = p_year)
       AND (p_month IS NULL OR substring(r.day::text from 6 for 2) = p_month)
     GROUP BY substring(r.day::text from 9 for 2)
     ORDER BY day;
-$$;
+$func$;
 
 -- 6. get_diurnal_data
 CREATE OR REPLACE FUNCTION public.get_diurnal_data(
-    p_project_names text[] DEFAULT NULL,
-    p_site_name text DEFAULT 'ALL_SITES',
-    p_recorder_name text DEFAULT 'ALL_RECORDERS',
+    p_project_names text[] DEFAULT NULL::text[],
+    p_site_name text DEFAULT 'ALL_SITES'::text,
+    p_recorder_name text DEFAULT 'ALL_RECORDERS'::text,
     p_confidence double precision DEFAULT 0.50,
-    p_species text[] DEFAULT NULL,
-    p_date text DEFAULT NULL
+    p_species text[] DEFAULT NULL::text[],
+    p_date text DEFAULT NULL::text
 )
 RETURNS TABLE(common_name text, hour int, count bigint)
 LANGUAGE sql
-SECURITY DEFINER
-SET search_path = public
-AS $$
-    SELECT 
-        sp.common_name,
-        r.hour::INT AS hour,
-        SUM(r.n_calls)::BIGINT AS count
-    FROM public.detection_hourly_rollup r
-    JOIN public.species sp ON sp.id = r.species_id
-    JOIN public.sites_new st ON st.id = r.site_id
-    WHERE r.max_conf >= p_confidence
-      AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names) OR st.name = ANY(p_project_names))
-      AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name)
-      AND (p_species IS NULL OR sp.common_name = ANY(p_species))
-      AND (p_date IS NULL OR r.day::text = p_date)
-    GROUP BY sp.common_name, r.hour
-    ORDER BY sp.common_name, hour;
-$$;
-
--- 7. get_available_dates
-CREATE OR REPLACE FUNCTION public.get_available_dates(
-    p_project_names text[] DEFAULT NULL,
-    p_site_name text DEFAULT 'ALL_SITES',
-    p_recorder_name text DEFAULT 'ALL_RECORDERS',
-    p_confidence double precision DEFAULT 0.50
-)
-RETURNS TABLE(date text)
-LANGUAGE sql
-SECURITY DEFINER
-SET search_path = public
-AS $$
-    SELECT DISTINCT r.day::text AS date
-    FROM public.detection_hourly_rollup r
-    JOIN public.sites_new st ON st.id = r.site_id
-    WHERE r.max_conf >= p_confidence
-      AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names) OR st.name = ANY(p_project_names))
-      AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name)
-    ORDER BY date DESC;
-$$;
-
--- 8. get_species_hour_matrix
-CREATE OR REPLACE FUNCTION public.get_species_hour_matrix(
-    p_confidence double precision DEFAULT 0.50,
-    p_project_names text[] DEFAULT NULL,
-    p_recorder_name text DEFAULT 'ALL_RECORDERS',
-    p_site_name text DEFAULT 'ALL_SITES'
-)
-RETURNS TABLE(common_name text, hour int, count bigint)
-LANGUAGE sql
-SECURITY DEFINER
-SET search_path = public
-AS $$
+STABLE SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $func$
     SELECT 
         sp.common_name,
         r.hour::INT AS hour,
@@ -262,16 +221,86 @@ AS $$
     FROM public.detection_hourly_rollup r
     JOIN public.species sp ON sp.id = r.species_id
     JOIN public.sites st ON st.id = r.site_pk
-    WHERE r.max_conf >= p_confidence
+    WHERE r.conf_band >= public.conf_band_min(p_confidence)
       AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names))
       AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name OR st.unique_site_id = p_site_name)
-      AND (p_recorder_name = 'ALL_RECORDERS' OR st.recorder_id = p_recorder_name)
+      AND (
+        p_recorder_name = 'ALL_RECORDERS' 
+        OR LOWER(st.recorder_id) = LOWER(p_recorder_name)
+        OR st.recorder_id ILIKE p_recorder_name || '%'
+        OR p_recorder_name ILIKE st.recorder_id || '%'
+        OR st.unique_site_id ILIKE '%_' || p_recorder_name || '%'
+        OR st.unique_site_id ILIKE '%_' || p_recorder_name
+      )
+      AND (p_species IS NULL OR sp.common_name = ANY(p_species))
+      AND (p_date IS NULL OR r.day::text = p_date)
+    GROUP BY sp.common_name, r.hour
+    ORDER BY sp.common_name, hour;
+$func$;
+
+-- 7. get_available_dates
+CREATE OR REPLACE FUNCTION public.get_available_dates(
+    p_project_names text[] DEFAULT NULL::text[],
+    p_site_name text DEFAULT 'ALL_SITES'::text,
+    p_recorder_name text DEFAULT 'ALL_RECORDERS'::text,
+    p_confidence double precision DEFAULT 0.50
+)
+RETURNS TABLE(date text)
+LANGUAGE sql
+STABLE SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $func$
+    SELECT DISTINCT r.day::text AS date
+    FROM public.detection_hourly_rollup r
+    JOIN public.sites st ON st.id = r.site_pk
+    WHERE r.conf_band >= public.conf_band_min(p_confidence)
+      AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names))
+      AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name OR st.unique_site_id = p_site_name)
+      AND (
+        p_recorder_name = 'ALL_RECORDERS' 
+        OR LOWER(st.recorder_id) = LOWER(p_recorder_name)
+        OR st.recorder_id ILIKE p_recorder_name || '%'
+        OR p_recorder_name ILIKE st.recorder_id || '%'
+        OR st.unique_site_id ILIKE '%_' || p_recorder_name || '%'
+        OR st.unique_site_id ILIKE '%_' || p_recorder_name
+      )
+    ORDER BY date DESC;
+$func$;
+
+-- 8. get_species_hour_matrix
+CREATE OR REPLACE FUNCTION public.get_species_hour_matrix(
+    p_confidence double precision DEFAULT 0.50,
+    p_project_names text[] DEFAULT NULL::text[],
+    p_recorder_name text DEFAULT 'ALL_RECORDERS'::text,
+    p_site_name text DEFAULT 'ALL_SITES'::text
+)
+RETURNS TABLE(common_name text, hour int, count bigint)
+LANGUAGE sql
+STABLE SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $func$
+    SELECT 
+        sp.common_name,
+        r.hour::INT AS hour,
+        SUM(r.n_calls)::BIGINT AS count
+    FROM public.detection_hourly_rollup r
+    JOIN public.species sp ON sp.id = r.species_id
+    JOIN public.sites st ON st.id = r.site_pk
+    WHERE r.conf_band >= public.conf_band_min(p_confidence)
+      AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names))
+      AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name OR st.unique_site_id = p_site_name)
+      AND (
+        p_recorder_name = 'ALL_RECORDERS' 
+        OR LOWER(st.recorder_id) = LOWER(p_recorder_name)
+        OR st.recorder_id ILIKE p_recorder_name || '%'
+        OR p_recorder_name ILIKE st.recorder_id || '%'
+        OR st.unique_site_id ILIKE '%_' || p_recorder_name || '%'
+        OR st.unique_site_id ILIKE '%_' || p_recorder_name
+      )
       AND sp.common_name != 'nocall'
     GROUP BY sp.common_name, r.hour
     ORDER BY sp.common_name, hour;
-$$;
-
-GRANT EXECUTE ON FUNCTION public.get_species_hour_matrix TO dashboard_ro, birdsong_service, authenticator;
+$func$;
 
 -- 9. get_species_analytics
 CREATE OR REPLACE FUNCTION public.get_species_analytics(
@@ -303,7 +332,7 @@ BEGIN
         FROM public.detection_hourly_rollup r
         JOIN public.sites st ON st.id = r.site_pk
         WHERE r.species_id = v_sp_id
-          AND r.max_conf >= p_confidence
+          AND r.conf_band >= public.conf_band_min(p_confidence)
           AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names))
           AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name OR st.unique_site_id = p_site_name)
         GROUP BY substring(r.day::text from 1 for 7)
@@ -316,7 +345,7 @@ BEGIN
         FROM public.detection_hourly_rollup r
         JOIN public.sites st ON st.id = r.site_pk
         WHERE r.species_id = v_sp_id
-          AND r.max_conf >= p_confidence
+          AND r.conf_band >= public.conf_band_min(p_confidence)
           AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names))
           AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name OR st.unique_site_id = p_site_name)
         GROUP BY r.hour
@@ -329,7 +358,7 @@ BEGIN
         FROM public.detection_hourly_rollup r
         JOIN public.sites st ON st.id = r.site_pk
         WHERE r.species_id = v_sp_id
-          AND r.max_conf >= p_confidence
+          AND r.conf_band >= public.conf_band_min(p_confidence)
           AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names))
           AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name OR st.unique_site_id = p_site_name)
         GROUP BY st.name
@@ -341,7 +370,7 @@ BEGIN
     FROM public.detection_hourly_rollup r
     JOIN public.sites st ON st.id = r.site_pk
     WHERE r.species_id = v_sp_id
-      AND r.max_conf >= p_confidence
+      AND r.conf_band >= public.conf_band_min(p_confidence)
       AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names))
       AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name OR st.unique_site_id = p_site_name);
 
@@ -354,4 +383,15 @@ BEGIN
 END;
 $$;
 
+-- Permissions
+GRANT EXECUTE ON FUNCTION public.get_dashboard_stats TO dashboard_ro, birdsong_service, authenticator;
+GRANT EXECUTE ON FUNCTION public.get_map_sites_data TO dashboard_ro, birdsong_service, authenticator;
+GRANT EXECUTE ON FUNCTION public.get_trend_data TO dashboard_ro, birdsong_service, authenticator;
+GRANT EXECUTE ON FUNCTION public.get_top_species TO dashboard_ro, birdsong_service, authenticator;
+GRANT EXECUTE ON FUNCTION public.get_diversity_data TO dashboard_ro, birdsong_service, authenticator;
+GRANT EXECUTE ON FUNCTION public.get_diurnal_data TO dashboard_ro, birdsong_service, authenticator;
+GRANT EXECUTE ON FUNCTION public.get_available_dates TO dashboard_ro, birdsong_service, authenticator;
+GRANT EXECUTE ON FUNCTION public.get_species_hour_matrix TO dashboard_ro, birdsong_service, authenticator;
 GRANT EXECUTE ON FUNCTION public.get_species_analytics TO dashboard_ro, birdsong_service, authenticator;
+
+NOTIFY pgrst, 'reload schema';
