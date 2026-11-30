@@ -47,12 +47,19 @@ export async function POST(req: NextRequest) {
         ? siteData.id 
         : `${targetProj}_${siteId}${recorderId ? `_${recorderId}` : ''}`);
 
+    const parseElevation = (val: any) => {
+      if (val === undefined || val === null || val === '') return null;
+      if (typeof val === 'number') return isNaN(val) ? null : val;
+      const parsed = parseFloat(String(val).replace(/[^0-9.-]/g, ''));
+      return isNaN(parsed) ? null : parsed;
+    };
+
     const sitePayload: any = {
       project_id: targetProj,
       site_id: siteId || uniqueSiteId,
       unique_site_id: uniqueSiteId,
       name: siteData.name || siteData.site_name || siteId,
-      elevation: siteData.elevation !== undefined && siteData.elevation !== '' ? Number(siteData.elevation) : null,
+      elevation: parseElevation(siteData.elevation),
       status: siteData.status || 'Active',
       habitat_type: siteData.habitat_type || siteData.habitat || (recorderId && recorderId.toUpperCase().startsWith('LC') ? 'LC' : recorderId && recorderId.toUpperCase().startsWith('CS') ? 'CS' : 'LI'),
       recorder_id: recorderId,
@@ -110,21 +117,38 @@ export async function PUT(req: NextRequest) {
     }
 
     // Standardize update payload for public.sites schema
+    const parseElevation = (val: any) => {
+      if (val === undefined || val === null || val === '') return null;
+      if (typeof val === 'number') return isNaN(val) ? null : val;
+      const parsed = parseFloat(String(val).replace(/[^0-9.-]/g, ''));
+      return isNaN(parsed) ? null : parsed;
+    };
+
     const siteUpdatePayload: any = {};
     if (updateData.name !== undefined) siteUpdatePayload.name = updateData.name;
     if (updateData.site_name !== undefined) {
       siteUpdatePayload.name = updateData.site_name;
       siteUpdatePayload.site_id = updateData.site_name;
     }
-    if (updateData.elevation !== undefined && updateData.elevation !== '') siteUpdatePayload.elevation = Number(updateData.elevation);
+    if (updateData.elevation !== undefined) siteUpdatePayload.elevation = parseElevation(updateData.elevation);
     if (updateData.recorder_id !== undefined) siteUpdatePayload.recorder_id = updateData.recorder_id;
     if (updateData.project_id !== undefined) siteUpdatePayload.project_id = updateData.project_id;
+    if (updateData.status !== undefined) siteUpdatePayload.status = updateData.status;
     if (updateData.habitat_type !== undefined) siteUpdatePayload.habitat_type = updateData.habitat_type;
     if (updateData.latitude !== undefined && updateData.latitude !== null) siteUpdatePayload.latitude = Number(updateData.latitude);
     else if (updateData.lat !== undefined && updateData.lat !== null) siteUpdatePayload.latitude = Number(updateData.lat);
     if (updateData.longitude !== undefined && updateData.longitude !== null) siteUpdatePayload.longitude = Number(updateData.longitude);
     else if (updateData.long !== undefined && updateData.long !== null) siteUpdatePayload.longitude = Number(updateData.long);
     else if (updateData.lng !== undefined && updateData.lng !== null) siteUpdatePayload.longitude = Number(updateData.lng);
+    if (updateData.has_shapefile !== undefined) siteUpdatePayload.has_shapefile = Boolean(updateData.has_shapefile);
+    if (updateData.shapefile_url !== undefined) siteUpdatePayload.shapefile_url = updateData.shapefile_url;
+
+    // Maintain unique_site_id convention <project_id>_<site_id>_<recorder_id> if name or recorder is changed
+    const effectiveSiteName = siteUpdatePayload.name || siteUpdatePayload.site_id || existingSite?.name || existingSite?.site_id;
+    const effectiveRecorderId = siteUpdatePayload.recorder_id !== undefined ? siteUpdatePayload.recorder_id : existingSite?.recorder_id;
+    if (effectiveSiteName || effectiveRecorderId) {
+      siteUpdatePayload.unique_site_id = `${targetProjId}_${effectiveSiteName}${effectiveRecorderId ? `_${effectiveRecorderId}` : ''}`;
+    }
 
     if (existingSite) {
       const { data, error } = await supabaseAdmin
