@@ -1447,6 +1447,7 @@ export default function PamAdminPage() {
               detectionsToInsert.push({
                 project_id: selectedUploadProjId,
                 project_name: effectiveProjectName,
+                unique_site_id: effectiveSiteName,
                 site_name: effectiveSiteName,
                 recorder_id: effectiveRecorderId,
                 recorder_name: effectiveRecorderId,
@@ -1457,12 +1458,16 @@ export default function PamAdminPage() {
                 common_name: commonName,
                 scientific_name: scientificName,
                 threshold: confidenceVal,
+                confidence: confidenceVal,
                 file_name: sourceFilename
               });
             } else {
               detectionsToInsert.push({
+                project_id: selectedUploadProjId,
                 project_name: effectiveProjectName,
+                unique_site_id: effectiveSiteName,
                 site_name: effectiveSiteName,
+                recorder_id: effectiveRecorderId,
                 recorder_name: effectiveRecorderId,
                 date: dateStr,
                 time: timeStr,
@@ -1470,6 +1475,7 @@ export default function PamAdminPage() {
                 end_time: endSeconds,
                 common_name: commonName,
                 scientific_name: scientificName,
+                threshold: confidenceVal,
                 confidence: confidenceVal,
                 file_name: sourceFilename
               });
