@@ -1366,20 +1366,28 @@ export default function PamAdminPage() {
             continue;
           }
 
-          // Detect delimiter: tab for Raven .txt, comma for BirdNET .csv
-          const isCsv = file.name.toLowerCase().endsWith('.csv') || lines[0].includes(',');
-          const delimiter = isCsv ? ',' : '\t';
-          const findHeader = (headers: string[], name: string) =>
-            headers.findIndex(h => h.trim().toLowerCase() === name.toLowerCase());
+          // Detect delimiter accurately:
+          // Check the first header line: if it has tabs, it's tab-separated (.txt Raven Selection Table).
+          // Otherwise if it has commas, it's comma-separated (.csv).
+          const firstLine = lines[0];
+          const hasTabs = firstLine.includes('\t');
+          const delimiter = hasTabs ? '\t' : (firstLine.includes(',') ? ',' : '\t');
+          const findHeader = (headers: string[], ...names: string[]) => {
+            const lowerNames = names.map(n => n.toLowerCase());
+            return headers.findIndex(h => {
+              const clean = h.trim().toLowerCase().replace(/[\r\n"']/g, '');
+              return lowerNames.includes(clean);
+            });
+          };
 
-          const rawHeader = lines[0].split(delimiter);
-          const header = rawHeader.map(h => h.trim());
-          const commonNameIdx = findHeader(header, 'Common Name');
-          const confidenceIdx = findHeader(header, 'Confidence');
-          const sciNameIdx = findHeader(header, 'Scientific name');
-          const startIdx = findHeader(header, 'Start (s)');
-          const endIdx = findHeader(header, 'End (s)');
-          const fileIdx = findHeader(header, 'File');
+          const rawHeader = firstLine.split(delimiter);
+          const header = rawHeader.map(h => h.trim().replace(/^["']|["']$/g, ''));
+          const commonNameIdx = findHeader(header, 'Common Name', 'Common name', 'Species', 'Species Name', 'Bird');
+          const confidenceIdx = findHeader(header, 'Confidence', 'Score', 'Probability', 'Threshold');
+          const sciNameIdx = findHeader(header, 'Scientific name', 'Scientific Name', 'Sci Name');
+          const startIdx = findHeader(header, 'Start (s)', 'Begin Time (s)', 'Begin Time', 'Start Time (s)', 'Start Time', 'Start');
+          const endIdx = findHeader(header, 'End (s)', 'End Time (s)', 'End Time', 'End');
+          const fileIdx = findHeader(header, 'File', 'Begin Path', 'File Offset (s)', 'Audio Path');
 
           if (commonNameIdx === -1 || confidenceIdx === -1) {
             // If it's a known non-detection file (e.g. analysis params/settings/metadata), silently skip it
