@@ -2713,7 +2713,9 @@ export default function PamAdminPage() {
                         </span>
                       ) : (
                         <span className={`w-2 h-2 rounded-full block ${
-                          item.badgeColor ? 'bg-rose-500 animate-pulse' : 'bg-[#1f4d3a]'
+                          item.badgeColor && (item.badgeColor.includes('rose') || item.badgeColor.includes('red')) 
+                            ? 'bg-rose-500 animate-pulse' 
+                            : 'bg-emerald-600'
                         }`} />
                       )}
                     </div>
