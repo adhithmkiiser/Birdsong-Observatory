@@ -296,7 +296,7 @@ export default function LiveAdminPage() {
 
   // Delete a single detection
   const handleDeleteSingleDetection = async (id: string | number) => {
-    if (!window.confirm('Delete this detection record permanently from Supabase?')) return;
+    if (!window.confirm('Delete this detection record permanently from the database?')) return;
     setIsDeletingDet(id);
     setLiveDetections(prev => prev.filter(d => String(d.id) !== String(id)));
     setSelectedDetIds(prev => {
@@ -329,7 +329,7 @@ export default function LiveAdminPage() {
   const handleDeleteBulkDetections = async () => {
     const count = selectedDetIds.size;
     if (count === 0) return;
-    if (!window.confirm(`Permanently delete ${count} selected detection(s) from Supabase?`)) return;
+    if (!window.confirm(`Permanently delete ${count} selected detection(s) from the database?`)) return;
 
     setIsDeletingBulk(true);
     const idsToDelete = Array.from(selectedDetIds);

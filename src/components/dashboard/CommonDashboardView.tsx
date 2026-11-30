@@ -1564,7 +1564,7 @@ export default function CommonDashboardView({
                   <h2 className="text-sm font-black tracking-tight text-white uppercase">Purge Common PAM Detections</h2>
                 </div>
                 <p className="text-[11px] text-rose-200/80 font-medium">
-                  Permanently remove bioacoustic detection records and hourly rollups from Supabase.
+                  Permanently remove bioacoustic detection records and hourly rollups from the observatory database.
                 </p>
               </div>
 
@@ -1616,7 +1616,7 @@ export default function CommonDashboardView({
                         />
                         <div className="text-xs">
                           <span className="font-bold text-slate-900 block">Delete ALL stations in project &ldquo;{activeProjName}&rdquo;</span>
-                          <span className="text-[10px] text-slate-500">Purges detections across all stations in this project from Supabase.</span>
+                          <span className="text-[10px] text-slate-500">Purges detections across all stations in this project from the database.</span>
                         </div>
                       </label>
                     </div>
@@ -1651,7 +1651,7 @@ export default function CommonDashboardView({
                     className="w-4 h-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer"
                   />
                   <span className="font-bold text-slate-800 text-xs">
-                    I confirm that I want to delete all matching detections from Supabase.
+                    I confirm that I want to delete all matching detections from the database.
                   </span>
                 </label>
               </div>

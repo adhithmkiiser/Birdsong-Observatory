@@ -60,6 +60,19 @@ export async function POST(req: NextRequest) {
     });
 
     // Map rows into standardized ingestion format for PostgreSQL ingest_detections()
+    const affectedSitePkSet = new Set<number>();
+    const datesSet = new Set<string>();
+
+    const siteIdToPk = new Map<string, number>();
+    (projectSites || []).forEach((s: any) => {
+      const pk = Number(s.id);
+      if (!isNaN(pk)) {
+        if (s.unique_site_id) siteIdToPk.set(s.unique_site_id.toLowerCase().trim(), pk);
+        if (s.name) siteIdToPk.set(s.name.toLowerCase().trim(), pk);
+        if (s.site_id) siteIdToPk.set(s.site_id.toLowerCase().trim(), pk);
+      }
+    });
+
     const mappedRows = records.map((r: any) => {
       const siteKey = (r.site_name || r.site_id || r.station_id || r.site || r.unique_site_id || '').toLowerCase().trim();
       const recKey = (r.recorder_id || r.recorder_name || r.recorder || '').toLowerCase().trim();
@@ -69,6 +82,16 @@ export async function POST(req: NextRequest) {
                                    r.site_id || 
                                    r.site_name || 
                                    null;
+
+      if (resolvedUniqueSiteId) {
+        const pk = siteIdToPk.get(resolvedUniqueSiteId.toLowerCase().trim());
+        if (pk) affectedSitePkSet.add(pk);
+      }
+
+      const rawDate = r.date || (r.timestamp ? String(r.timestamp).substring(0, 10) : null);
+      if (rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+        datesSet.add(rawDate);
+      }
 
       return {
         unique_site_id: resolvedUniqueSiteId,
@@ -99,12 +122,32 @@ export async function POST(req: NextRequest) {
       throw error;
     }
 
+    // Automatically trigger rollup recalculation so all dashboard charts immediately show uploaded data
+    const affectedSitePks = Array.from(affectedSitePkSet);
+    const sortedDates = Array.from(datesSet).sort();
+    const minDate = sortedDates[0] || '2024-01-01';
+    const maxDate = sortedDates[sortedDates.length - 1] || '2030-12-31';
+
+    if (affectedSitePks.length > 0) {
+      try {
+        await supabaseAdmin.rpc('refresh_rollup', {
+          p_project: targetProj,
+          p_from: minDate,
+          p_to: maxDate,
+          p_sites: affectedSitePks
+        });
+      } catch (rollupErr) {
+        console.warn('[detections/POST] Non-blocking rollup sync error:', rollupErr);
+      }
+    }
+
     return NextResponse.json({
       success: true,
       inserted: data?.inserted ?? records.length,
       received: data?.received ?? records.length,
       sites_created: data?.sites_created ?? 0,
       species_created: data?.species_created ?? 0,
+      rollup_synced: affectedSitePks.length > 0,
       details: data
     });
   } catch (error: any) {

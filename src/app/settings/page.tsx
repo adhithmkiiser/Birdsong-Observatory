@@ -15,7 +15,7 @@ export default function SettingsPage() {
           <h1 className="text-xl font-bold text-white flex items-center gap-2">
             <Settings className="w-5 h-5 text-slate-400" /> Platform Configuration & System Settings
           </h1>
-          <p className="text-xs text-slate-400 mt-1">Manage Supabase cloud connection, Raspberry Pi sync defaults, and user permissions.</p>
+          <p className="text-xs text-slate-400 mt-1">Manage database backend connection, Raspberry Pi sync defaults, and user permissions.</p>
         </div>
 
         <button className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs shadow-lg shadow-emerald-500/20 transition flex items-center gap-1.5">
@@ -26,12 +26,12 @@ export default function SettingsPage() {
       {/* Cloud Backend Form */}
       <div className="p-6 rounded-2xl bg-slate-900/80 border border-slate-800 shadow-xl space-y-4">
         <h3 className="text-sm font-bold text-white flex items-center gap-2 border-b border-slate-800 pb-3">
-          <Database className="w-4 h-4 text-emerald-400" /> Supabase Cloud Credentials
+          <Database className="w-4 h-4 text-emerald-400" /> Database Backend Credentials
         </h3>
 
         <div className="space-y-4 text-xs">
           <div>
-            <label className="block text-slate-300 font-semibold mb-1">Supabase Project URL</label>
+            <label className="block text-slate-300 font-semibold mb-1">Database Endpoint URL</label>
             <input
               type="text"
               value={supabaseUrl}
@@ -41,7 +41,7 @@ export default function SettingsPage() {
           </div>
 
           <div>
-            <label className="block text-slate-300 font-semibold mb-1">Supabase Anon Key</label>
+            <label className="block text-slate-300 font-semibold mb-1">Database API Key</label>
             <input
               type="password"
               value={supabaseKey}
