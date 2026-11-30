@@ -22,6 +22,14 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
       eventsPerSecond: 10,
     },
   },
+  global: {
+    fetch: (url, options) => {
+      return fetch(url, {
+        ...options,
+        signal: options?.signal || AbortSignal.timeout(60000),
+      });
+    },
+  },
 });
 
 /**

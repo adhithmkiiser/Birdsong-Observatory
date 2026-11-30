@@ -208,6 +208,13 @@ export async function DELETE(req: NextRequest) {
           p_reason: `All detections deleted for project ${targetProject}`
         });
         if (error) throw error;
+
+        // Clean up pre-aggregated rollup bins for this project
+        await supabaseAdmin
+          .from('detection_hourly_rollup')
+          .delete()
+          .eq('project_id', targetProject);
+
         return NextResponse.json({ success: true, bin_id: data?.bin_id, deleted: data?.deleted });
       }
 
@@ -269,6 +276,15 @@ export async function DELETE(req: NextRequest) {
       });
 
       if (error) throw error;
+
+      // Clean up pre-aggregated rollup bins for the affected sites
+      if (sitePks.length > 0) {
+        await supabaseAdmin
+          .from('detection_hourly_rollup')
+          .delete()
+          .in('site_pk', sitePks);
+      }
+
       return NextResponse.json({
         success: true,
         bin_id: data?.bin_id,
@@ -290,6 +306,13 @@ export async function DELETE(req: NextRequest) {
         p_reason: `All detections deleted for project ${targetProject}`
       });
       if (error) throw error;
+
+      // Clean up pre-aggregated rollup bins for this project
+      await supabaseAdmin
+        .from('detection_hourly_rollup')
+        .delete()
+        .eq('project_id', targetProject);
+
       return NextResponse.json({ success: true, bin_id: data?.bin_id, deleted: data?.deleted });
     }
 

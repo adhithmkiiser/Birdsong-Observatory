@@ -14,4 +14,18 @@ export const SUPABASE_SERVICE_ROLE_KEY = isLegacySupabase
 
 // This client has admin privileges and bypasses Row-Level Security.
 // Never expose this on the client-side.
-export const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+export const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+  auth: {
+    persistSession: false,
+    autoRefreshToken: false,
+  },
+  global: {
+    fetch: (url, options) => {
+      // Allow up to 120 seconds for heavy database operations (e.g. bulk purge, trash-table archiving, large rollups)
+      return fetch(url, {
+        ...options,
+        signal: options?.signal || AbortSignal.timeout(120000),
+      });
+    },
+  },
+});
