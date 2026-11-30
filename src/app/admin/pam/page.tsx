@@ -1430,18 +1430,27 @@ export default function PamAdminPage() {
             const sourceFilename = fileValue.split(/[\\/]/).pop() || file.name;
 
             // Match YYYYMMDD_HHMMSS patterns in filename and add per-row start offset
-            let timestamp = new Date();
+            let localDateStr = '';
+            let localTimeStr = '';
+            let utcIsoTimestamp = '';
             const dateMatch = sourceFilename.match(/(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})/);
             if (dateMatch) {
               const [_, y, m, d, hh, mm, ss] = dateMatch;
-              // Add 'Z' to treat the filename time as UTC. This prevents .toISOString() from
-              // shifting the time by the browser's timezone offset (e.g., -5:30 for IST).
-              timestamp = new Date(`${y}-${m}-${d}T${hh}:${mm}:${ss}Z`);
-              timestamp = new Date(timestamp.getTime() + startSeconds * 1000);
-            }
+              // Field recordings in India are in Indian Standard Time (IST, UTC+05:30).
+              const baseMs = new Date(`${y}-${m}-${d}T${hh}:${mm}:${ss}+05:30`).getTime();
+              const rowUtc = new Date(baseMs + startSeconds * 1000);
+              utcIsoTimestamp = rowUtc.toISOString();
 
-            const dateStr = timestamp.toISOString().split('T')[0];
-            const timeStr = timestamp.toISOString().split('T')[1].split('.')[0];
+              // Calculate exact local time in IST for display and date/time columns
+              const istDate = new Date(rowUtc.getTime() + 5.5 * 3600 * 1000);
+              localDateStr = istDate.toISOString().split('T')[0];
+              localTimeStr = istDate.toISOString().split('T')[1].split('.')[0];
+            } else {
+              const now = new Date();
+              localDateStr = now.toISOString().split('T')[0];
+              localTimeStr = now.toISOString().split('T')[1].split('.')[0];
+              utcIsoTimestamp = now.toISOString();
+            }
 
             if (selectedUploadProjectType === 'Lantana') {
               detectionsToInsert.push({
@@ -1451,8 +1460,9 @@ export default function PamAdminPage() {
                 site_name: effectiveSiteName,
                 recorder_id: effectiveRecorderId,
                 recorder_name: effectiveRecorderId,
-                date: dateStr,
-                time: timeStr,
+                date: localDateStr,
+                time: localTimeStr,
+                timestamp: utcIsoTimestamp,
                 start_time: startSeconds,
                 end_time: endSeconds,
                 common_name: commonName,
@@ -1469,8 +1479,9 @@ export default function PamAdminPage() {
                 site_name: effectiveSiteName,
                 recorder_id: effectiveRecorderId,
                 recorder_name: effectiveRecorderId,
-                date: dateStr,
-                time: timeStr,
+                date: localDateStr,
+                time: localTimeStr,
+                timestamp: utcIsoTimestamp,
                 start_time: startSeconds,
                 end_time: endSeconds,
                 common_name: commonName,

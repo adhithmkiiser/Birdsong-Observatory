@@ -21,7 +21,8 @@ import {
   Trash2,
   AlertCircle,
   RefreshCw,
-  FileText
+  FileText,
+  Bird
 } from 'lucide-react';
 import { useRole } from '@/components/layout/RoleContext';
 import { supabase } from '@/lib/supabase';
@@ -30,6 +31,7 @@ import DashboardLoader from '@/components/ui/DashboardLoader';
 import { useDashboardStore } from '@/lib/store/useDashboardStore';
 import { getProjectTypeStyle, formatProjectTypeLabel } from '@/lib/projectCategory';
 import CommonSpeciesHourMatrix from '@/components/charts/CommonSpeciesHourMatrix';
+import CommonSpeciesExplorer from '@/components/species/CommonSpeciesExplorer';
 import InfoTooltip from '@/components/ui/InfoTooltip';
 import { ReportGeneratorModal } from '@/components/reports/ReportGeneratorModal';
 
@@ -90,7 +92,7 @@ export default function CommonDashboardView({
   const canExportCSV = isAssignedToCurrentPamProject || visibilitySettings?.allowPublicReports;
   const canManageDetections = currentRole === 'Admin' || isAssignedToCurrentPamProject;
 
-  const [activeTab, setActiveTab] = useState<'summary' | 'map' | 'heatmap' | 'trends' | 'diurnal' | 'diversity'>(initialTab || 'summary');
+  const [activeTab, setActiveTab] = useState<'summary' | 'map' | 'heatmap' | 'trends' | 'diurnal' | 'diversity' | 'species'>((initialTab as any) || 'summary');
   const [copiedLinkToast, setCopiedLinkToast] = useState(false);
   const [isPurgeModalOpen, setIsPurgeModalOpen] = useState(false);
   const [purgeScope, setPurgeScope] = useState<'station' | 'project'>('station');
@@ -913,6 +915,7 @@ export default function CommonDashboardView({
     { id: 'trends', label: 'Species Activity & Trend Analysis', icon: LineChart },
     { id: 'diurnal', label: 'Diurnal Activity Patterns', icon: Clock },
     { id: 'diversity', label: 'Avian Diversity & Richness Over Time', icon: BarChart3 },
+    { id: 'species', label: 'Species Ecology & Explorer', icon: Bird },
   ];
 
   const scopeKey = selectedStationId !== 'ALL_SITES' ? `${selectedProjectId}:${selectedStationId}` : selectedProjectId;
@@ -1521,6 +1524,15 @@ export default function CommonDashboardView({
               </div>
             </div>
           </div>
+        )}
+
+        {/* ─── TAB 7: SPECIES ECOLOGY & EXPLORER ───────────────────────────────── */}
+        {activeTab === 'species' && (
+          <CommonSpeciesExplorer
+            p_project_names={p_project_names}
+            p_site_name={p_site_name}
+            p_recorder_name={p_recorder_name}
+          />
         )}
 
       </main>

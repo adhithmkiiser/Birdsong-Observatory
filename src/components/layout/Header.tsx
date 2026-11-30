@@ -13,6 +13,7 @@ export function Header() {
 
   const isHome = pathname === '/';
   const isAbout = pathname === '/about';
+  const isSpecies = pathname === '/species';
   const isProjects = pathname === '/#projects' || pathname.startsWith('/dashboard') || pathname.startsWith('/live_dashboard');
 
   return (
@@ -47,6 +48,17 @@ export function Header() {
             }`}
           >
             About
+          </Link>
+
+          <Link
+            href="/species"
+            className={`transition-colors ${
+              isSpecies 
+                ? 'text-[#1f4d3a] font-semibold underline underline-offset-4' 
+                : 'text-[#5a635d] hover:text-[#1f4d3a]'
+            }`}
+          >
+            Species
           </Link>
 
           {/* Admin link if permitted */}
@@ -110,6 +122,13 @@ export function Header() {
             className="block py-1 text-[#1a1f1c]"
           >
             About
+          </Link>
+          <Link
+            href="/species"
+            onClick={() => setMobileMenuOpen(false)}
+            className="block py-1 text-[#1a1f1c]"
+          >
+            Species
           </Link>
           {(currentRole === 'Admin' || currentRole === 'Project Manager' || currentRole === 'Site Manager') && (
             <Link

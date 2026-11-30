@@ -49,6 +49,7 @@ const COMMON_PAM_TABS: MenuTabDefinition[] = [
   { id: 'trends', name: '4. Species Activity & Trend Analysis', description: 'Multi-species longitudinal activity trajectories and volume graphs.', icon: LineChart, defaultPublic: true },
   { id: 'diurnal', name: '5. Diurnal Activity Patterns', description: '24-hour daily vocalization rhythms and dawn/dusk peaks.', icon: Clock, defaultPublic: true },
   { id: 'diversity', name: '6. Avian Diversity & Richness Over Time', description: 'Temporal unique species count and richness progression.', icon: BarChart3, defaultPublic: true },
+  { id: 'species', name: '7. Species Ecology & Explorer', description: 'Individual taxon call profiles, ecological factors, audio clips, and monthly trends.', icon: Bird, defaultPublic: true },
 ];
 
 const LANTANA_PAM_TABS: MenuTabDefinition[] = [

@@ -242,3 +242,116 @@ AS $$
       AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name)
     ORDER BY date DESC;
 $$;
+
+-- 8. get_species_hour_matrix
+CREATE OR REPLACE FUNCTION public.get_species_hour_matrix(
+    p_confidence double precision DEFAULT 0.50,
+    p_project_names text[] DEFAULT NULL,
+    p_recorder_name text DEFAULT 'ALL_RECORDERS',
+    p_site_name text DEFAULT 'ALL_SITES'
+)
+RETURNS TABLE(common_name text, hour int, count bigint)
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+    SELECT 
+        sp.common_name,
+        r.hour::INT AS hour,
+        SUM(r.n_calls)::BIGINT AS count
+    FROM public.detection_hourly_rollup r
+    JOIN public.species sp ON sp.id = r.species_id
+    JOIN public.sites st ON st.id = r.site_pk
+    WHERE r.max_conf >= p_confidence
+      AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names))
+      AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name OR st.unique_site_id = p_site_name)
+      AND (p_recorder_name = 'ALL_RECORDERS' OR st.recorder_id = p_recorder_name)
+      AND sp.common_name != 'nocall'
+    GROUP BY sp.common_name, r.hour
+    ORDER BY sp.common_name, hour;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_species_hour_matrix TO dashboard_ro, birdsong_service, authenticator;
+
+-- 9. get_species_analytics
+CREATE OR REPLACE FUNCTION public.get_species_analytics(
+    p_common_name text,
+    p_project_names text[] DEFAULT NULL,
+    p_site_name text DEFAULT 'ALL_SITES',
+    p_confidence double precision DEFAULT 0.10
+)
+RETURNS json
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    v_sp_id int;
+    v_monthly json;
+    v_hourly json;
+    v_sites json;
+    v_total bigint;
+BEGIN
+    SELECT id INTO v_sp_id FROM public.species WHERE lower(common_name) = lower(p_common_name) LIMIT 1;
+    IF v_sp_id IS NULL THEN
+        RETURN json_build_object('total', 0, 'monthly', '[]'::json, 'hourly', '[]'::json, 'sites', '[]'::json);
+    END IF;
+
+    -- Monthly summary
+    SELECT json_agg(m) INTO v_monthly FROM (
+        SELECT substring(r.day::text from 1 for 7) AS month, SUM(r.n_calls)::BIGINT AS count
+        FROM public.detection_hourly_rollup r
+        JOIN public.sites st ON st.id = r.site_pk
+        WHERE r.species_id = v_sp_id
+          AND r.max_conf >= p_confidence
+          AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names))
+          AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name OR st.unique_site_id = p_site_name)
+        GROUP BY substring(r.day::text from 1 for 7)
+        ORDER BY month ASC
+    ) m;
+
+    -- Hourly diurnal summary
+    SELECT json_agg(h) INTO v_hourly FROM (
+        SELECT r.hour::INT AS hour, SUM(r.n_calls)::BIGINT AS count
+        FROM public.detection_hourly_rollup r
+        JOIN public.sites st ON st.id = r.site_pk
+        WHERE r.species_id = v_sp_id
+          AND r.max_conf >= p_confidence
+          AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names))
+          AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name OR st.unique_site_id = p_site_name)
+        GROUP BY r.hour
+        ORDER BY r.hour ASC
+    ) h;
+
+    -- By site/station
+    SELECT json_agg(s) INTO v_sites FROM (
+        SELECT st.name AS site_name, SUM(r.n_calls)::BIGINT AS count
+        FROM public.detection_hourly_rollup r
+        JOIN public.sites st ON st.id = r.site_pk
+        WHERE r.species_id = v_sp_id
+          AND r.max_conf >= p_confidence
+          AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names))
+          AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name OR st.unique_site_id = p_site_name)
+        GROUP BY st.name
+        ORDER BY count DESC
+    ) s;
+
+    -- Total detections
+    SELECT COALESCE(SUM(r.n_calls), 0)::BIGINT INTO v_total
+    FROM public.detection_hourly_rollup r
+    JOIN public.sites st ON st.id = r.site_pk
+    WHERE r.species_id = v_sp_id
+      AND r.max_conf >= p_confidence
+      AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names))
+      AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name OR st.unique_site_id = p_site_name);
+
+    RETURN json_build_object(
+        'total', v_total,
+        'monthly', COALESCE(v_monthly, '[]'::json),
+        'hourly', COALESCE(v_hourly, '[]'::json),
+        'sites', COALESCE(v_sites, '[]'::json)
+    );
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_species_analytics TO dashboard_ro, birdsong_service, authenticator;
