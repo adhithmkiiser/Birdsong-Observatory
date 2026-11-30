@@ -41,23 +41,52 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized to insert detections into this project' }, { status: 403 });
     }
 
+    // Fetch sites for this project to accurately map (site_name + recorder_id) to the exact unique_site_id
+    const { data: projectSites } = await supabaseAdmin
+      .from('sites')
+      .select('id, name, site_id, recorder_id, unique_site_id')
+      .eq('project_id', targetProj);
+
+    const siteLookup = new Map<string, string>();
+    (projectSites || []).forEach((s: any) => {
+      const sName = (s.name || s.site_id || '').toLowerCase().trim();
+      const rId = (s.recorder_id || '').toLowerCase().trim();
+      if (sName && rId) {
+        siteLookup.set(`${sName}:::${rId}`, s.unique_site_id);
+      }
+      if (s.unique_site_id) {
+        siteLookup.set(s.unique_site_id.toLowerCase().trim(), s.unique_site_id);
+      }
+    });
+
     // Map rows into standardized ingestion format for PostgreSQL ingest_detections()
-    const mappedRows = records.map((r: any) => ({
-      unique_site_id: r.unique_site_id || r.site_id || r.site_name || r.station_id || r.site || null,
-      recorder_id: r.recorder_id || r.recorder_name || r.recorder || null,
-      scientific_name: r.scientific_name || r.species_name || null,
-      common_name: r.common_name || null,
-      timestamp: r.timestamp || r.detected_at || (r.date && r.time ? `${r.date} ${r.time}` : null),
-      date: r.date || null,
-      time: r.time || null,
-      confidence: r.confidence !== undefined ? Number(r.confidence) : (r.threshold !== undefined ? Number(r.threshold) : null),
-      file_name: r.file_name || r.filename || null,
-      start_offset_s: r.start_offset_s !== undefined ? Number(r.start_offset_s) : (r.start_time !== undefined ? Number(r.start_time) : null),
-      end_offset_s: r.end_offset_s !== undefined ? Number(r.end_offset_s) : (r.end_time !== undefined ? Number(r.end_time) : null),
-      duration: r.duration !== undefined ? Number(r.duration) : null,
-      audio_path: r.audio_path || null,
-      audio_url: r.audio_url || null
-    }));
+    const mappedRows = records.map((r: any) => {
+      const siteKey = (r.site_name || r.site_id || r.station_id || r.site || r.unique_site_id || '').toLowerCase().trim();
+      const recKey = (r.recorder_id || r.recorder_name || r.recorder || '').toLowerCase().trim();
+      const resolvedUniqueSiteId = siteLookup.get(`${siteKey}:::${recKey}`) || 
+                                   siteLookup.get(siteKey) || 
+                                   r.unique_site_id || 
+                                   r.site_id || 
+                                   r.site_name || 
+                                   null;
+
+      return {
+        unique_site_id: resolvedUniqueSiteId,
+        recorder_id: r.recorder_id || r.recorder_name || r.recorder || null,
+        scientific_name: r.scientific_name || r.species_name || null,
+        common_name: r.common_name || null,
+        timestamp: r.timestamp || r.detected_at || (r.date && r.time ? `${r.date} ${r.time}` : null),
+        date: r.date || null,
+        time: r.time || null,
+        confidence: r.confidence !== undefined ? Number(r.confidence) : (r.threshold !== undefined ? Number(r.threshold) : null),
+        file_name: r.file_name || r.filename || null,
+        start_offset_s: r.start_offset_s !== undefined ? Number(r.start_offset_s) : (r.start_time !== undefined ? Number(r.start_time) : null),
+        end_offset_s: r.end_offset_s !== undefined ? Number(r.end_offset_s) : (r.end_time !== undefined ? Number(r.end_time) : null),
+        duration: r.duration !== undefined ? Number(r.duration) : null,
+        audio_path: r.audio_path || null,
+        audio_url: r.audio_url || null
+      };
+    });
 
     // Call atomic ingest_detections RPC on PostgreSQL
     const { data, error } = await supabaseAdmin.rpc('ingest_detections', {
