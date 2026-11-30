@@ -80,7 +80,7 @@ const mapDbSiteToItem = (s: any): SiteItem => {
   const idParts = String(s.id || '').split('_');
   const derivedRecorderId = idParts.length >= 3 ? idParts.slice(2).join('_') : (s.recorder_id || '');
   return {
-    id: s.id,
+    id: String(s.id),
     projectId: s.project_id,
     name: s.name,
     elevation: s.elevation || '',
@@ -825,7 +825,7 @@ export default function PamAdminPage() {
     if (prefixMatch) return prefixMatch;
 
     const siteId = (item.siteId || item.targetId || '').toLowerCase();
-    const site = sitesList.find(s => s.id.toLowerCase() === siteId) || lantanaSitesList.find(s => String(s.id).toLowerCase() === siteId);
+    const site = sitesList.find(s => String(s.id || '').toLowerCase() === siteId || String(s.name || '').toLowerCase() === siteId) || lantanaSitesList.find(s => String(s.id || '').toLowerCase() === siteId || String(s.site_name || '').toLowerCase() === siteId);
     if (site) {
       const projId = site.projectId || site.project_id;
       const p = projectsList.find(proj => proj.id.toLowerCase() === (projId || '').toLowerCase());
@@ -1277,10 +1277,10 @@ export default function PamAdminPage() {
       const assigned = new Set((currentUser?.assignedSites || []).map((x: string) => x.toLowerCase().trim()));
       const set = new Set<string>();
       sitesList.forEach(s => {
-        if (assigned.has(s.id.toLowerCase()) || assigned.has(s.name.toLowerCase())) set.add(s.id);
+        if (assigned.has(String(s.id || '').toLowerCase()) || assigned.has(String(s.name || '').toLowerCase())) set.add(String(s.id));
       });
       lantanaSitesList.forEach(s => {
-        if (assigned.has(String(s.id).toLowerCase()) || assigned.has(String(s.site_name).toLowerCase())) set.add(s.id);
+        if (assigned.has(String(s.id || '').toLowerCase()) || assigned.has(String(s.site_name || '').toLowerCase())) set.add(String(s.id));
       });
       return set;
     }
@@ -1325,7 +1325,7 @@ export default function PamAdminPage() {
       setParsedSiteCode(code.toUpperCase());
       // Don't auto-set site name from filename — use the dropdown-selected site name instead
 
-      const exists = sitesList.some(s => s.id.toLowerCase() === code.toLowerCase());
+      const exists = sitesList.some(s => String(s.id || '').toLowerCase() === code.toLowerCase() || String(s.name || '').toLowerCase() === code.toLowerCase());
       if (exists) {
         setCsvSiteAction('existing');
       } else {

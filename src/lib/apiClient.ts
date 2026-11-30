@@ -36,6 +36,7 @@ export async function apiFetch(url: string, options: RequestInit = {}, user?: (U
 
   const res = await fetch(url, {
     ...options,
+    signal: options.signal || AbortSignal.timeout(120000),
     headers,
     credentials: 'same-origin'
   });
