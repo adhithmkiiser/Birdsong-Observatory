@@ -31,20 +31,24 @@ export function Header() {
         </Link>
 
         {/* Desktop Navigation */}
-        <nav className="hidden md:flex items-center gap-8 font-sans text-sm font-medium text-[#1a1f1c]">
+        <nav className="hidden md:flex items-center gap-3 font-sans text-sm font-medium text-[#1a1f1c]">
           <Link
             href="/#projects"
-            className="text-[#5a635d] hover:text-[#1f4d3a] transition-colors"
+            className={`px-3.5 py-1.5 rounded-full transition-all ${
+              isProjects
+                ? 'bg-[#eaf3ee] text-[#1f4d3a] font-semibold'
+                : 'text-[#5a635d] hover:text-[#1f4d3a] hover:bg-[#f5f7f5]'
+            }`}
           >
             Projects
           </Link>
 
           <Link
             href="/about"
-            className={`transition-colors ${
+            className={`px-3.5 py-1.5 rounded-full transition-all ${
               isAbout 
-                ? 'text-[#1f4d3a] font-semibold underline underline-offset-4' 
-                : 'text-[#5a635d] hover:text-[#1f4d3a]'
+                ? 'bg-[#eaf3ee] text-[#1f4d3a] font-semibold' 
+                : 'text-[#5a635d] hover:text-[#1f4d3a] hover:bg-[#f5f7f5]'
             }`}
           >
             About
@@ -52,10 +56,10 @@ export function Header() {
 
           <Link
             href="/species"
-            className={`transition-colors ${
+            className={`px-3.5 py-1.5 rounded-full transition-all ${
               isSpecies 
-                ? 'text-[#1f4d3a] font-semibold underline underline-offset-4' 
-                : 'text-[#5a635d] hover:text-[#1f4d3a]'
+                ? 'bg-[#eaf3ee] text-[#1f4d3a] font-semibold' 
+                : 'text-[#5a635d] hover:text-[#1f4d3a] hover:bg-[#f5f7f5]'
             }`}
           >
             Species
@@ -65,7 +69,7 @@ export function Header() {
           {(currentRole === 'Admin' || currentRole === 'Project Manager' || currentRole === 'Site Manager') && (
             <Link
               href="/admin/pam"
-              className="text-xs font-mono font-medium px-2.5 py-1 border border-[#dde1dc] rounded-md text-[#1f4d3a] hover:bg-[#f5f6f4] transition-colors"
+              className="text-xs font-mono font-semibold px-3.5 py-1.5 border border-[#b8dbc8] rounded-full bg-[#f0f7f3] text-[#1f4d3a] hover:bg-[#1f4d3a] hover:text-white hover:border-[#1f4d3a] transition-all shadow-2xs"
             >
               Admin Console
             </Link>
@@ -73,12 +77,14 @@ export function Header() {
 
           {/* Sign In / User Status */}
           {currentUser && currentUser.role !== 'Public' ? (
-            <div className="flex items-center gap-3 pl-4 border-l border-[#dde1dc] font-mono text-xs">
-              <span className="text-[#1a1f1c] font-medium">{currentUser.name}</span>
+            <div className="flex items-center gap-2.5 pl-4 ml-1 border-l border-[#dde1dc] font-mono text-xs">
+              <span className="text-[#1a1f1c] font-semibold px-2.5 py-1 rounded-full bg-[#f5f6f4] border border-[#dde1dc]">
+                {currentUser.name}
+              </span>
               <button
                 onClick={logoutUser}
                 title="Sign out"
-                className="text-[#5a635d] hover:text-[#1a1f1c] transition-colors"
+                className="p-1.5 rounded-full text-[#5a635d] hover:text-rose-600 hover:bg-rose-50 transition-colors"
               >
                 <LogOut className="w-3.5 h-3.5" />
               </button>
@@ -86,7 +92,7 @@ export function Header() {
           ) : (
             <Link
               href="/login"
-              className="text-[#5a635d] hover:text-[#1f4d3a] transition-colors"
+              className="px-4 py-1.5 rounded-full border border-[#dde1dc] text-[#1f4d3a] hover:bg-[#f0f7f3] hover:border-[#1f4d3a] transition-all font-medium"
             >
               Sign in
             </Link>

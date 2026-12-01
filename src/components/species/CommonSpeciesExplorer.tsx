@@ -191,7 +191,7 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
         type: 'bar',
         data: counts,
         barMaxWidth: 36,
-        itemStyle: { color: '#1f4d3a' }
+        itemStyle: { color: '#1f4d3a', borderRadius: [6, 6, 0, 0] }
       }]
     };
   }, [analytics.monthly]);
@@ -227,7 +227,7 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
         type: 'bar',
         data,
         barMaxWidth: 20,
-        itemStyle: { color: '#0284c7' }
+        itemStyle: { color: '#0284c7', borderRadius: [5, 5, 0, 0] }
       }]
     };
   }, [analytics.hourly]);
@@ -269,12 +269,12 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
                 setSearchQuery(e.target.value);
                 setShowDropdown(true);
               }}
-              className="w-full pl-9 pr-3 py-2 bg-white border border-[#dde1dc] text-xs font-semibold text-[#1a1f1c] placeholder:text-[#8a928c] focus:outline-none focus:border-[#1f4d3a] shadow-2xs"
+              className="w-full pl-9 pr-3 py-2.5 bg-white border border-[#dde1dc] rounded-xl text-xs font-semibold text-[#1a1f1c] placeholder:text-[#8a928c] focus:outline-none focus:border-[#1f4d3a] focus:ring-2 focus:ring-[#1f4d3a]/10 shadow-2xs transition-all"
             />
           </div>
 
           {showDropdown && filteredSuggestions.length > 0 && (
-            <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-[#dde1dc] shadow-lg max-h-64 overflow-y-auto z-50 divide-y divide-[#f0f2f0]">
+            <div className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-[#dde1dc] rounded-xl shadow-lg max-h-64 overflow-y-auto z-50 divide-y divide-[#f0f2f0]">
               {filteredSuggestions.map((sp) => (
                 <div
                   key={sp.common_name}
@@ -288,7 +288,7 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
                   }`}
                 >
                   <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 bg-white border border-[#cbd5e1] overflow-hidden flex-shrink-0 flex items-center justify-center">
+                    <div className="w-8 h-8 rounded-lg bg-white border border-[#cbd5e1] overflow-hidden flex-shrink-0 flex items-center justify-center">
                       {sp.image_link ? (
                         <img
                           src={sp.image_link}
@@ -306,7 +306,7 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
                     </div>
                   </div>
                   {sp.count !== undefined && (
-                    <span className="text-[10px] font-mono font-bold text-[#1f4d3a] bg-[#e8f3ed] px-2 py-0.5 border border-[#c4ded0]">
+                    <span className="text-[10px] font-mono font-bold text-[#1f4d3a] bg-[#e8f3ed] px-2.5 py-0.5 rounded-full border border-[#c4ded0]">
                       {sp.count.toLocaleString()} calls
                     </span>
                   )}
@@ -321,10 +321,10 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         
         {/* LEFT COLUMN: Ecological Profile Card (5 cols) */}
-        <div className="lg:col-span-5 bg-white border border-[#dde1dc] p-5 flex flex-col justify-between shadow-2xs">
+        <div className="lg:col-span-5 bg-white border border-[#dde1dc] rounded-2xl p-5 flex flex-col justify-between shadow-xs">
           <div className="space-y-4">
             {/* Image Banner */}
-            <div className="relative h-64 w-full bg-white overflow-hidden border border-[#cbd5e1] flex items-center justify-center">
+            <div className="relative h-64 w-full bg-white rounded-xl overflow-hidden border border-[#cbd5e1] flex items-center justify-center">
               {!loadingSpecies && currentSpeciesMeta?.image_link && !imgError ? (
                 <img
                   src={currentSpeciesMeta.image_link}
@@ -334,11 +334,11 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
                 />
               ) : null}
               <div className="absolute top-3 right-3 flex items-center gap-1.5">
-                <span className={`text-[10px] font-black uppercase px-2.5 py-1 border shadow-xs ${getIUCNStyle(currentSpeciesMeta?.iucn_status)}`}>
+                <span className={`text-[10px] font-black uppercase px-3 py-1 rounded-full border shadow-xs ${getIUCNStyle(currentSpeciesMeta?.iucn_status)}`}>
                   {currentSpeciesMeta?.iucn_status || 'Least Concern'}
                 </span>
                 {currentSpeciesMeta?.endemic_status && currentSpeciesMeta.endemic_status !== 'No' && (
-                  <span className="text-[10px] font-black uppercase px-2.5 py-1 bg-[#1f4d3a] text-white border border-[#16382a] shadow-xs">
+                  <span className="text-[10px] font-black uppercase px-3 py-1 rounded-full bg-[#1f4d3a] text-white border border-[#16382a] shadow-xs">
                     Endemic
                   </span>
                 )}
@@ -355,7 +355,7 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
 
             {/* Audio Sample Player if link available */}
             {currentSpeciesMeta?.audio_link && (
-              <div className="p-3 bg-[#f0f7f3] border border-[#c4ded0] space-y-2">
+              <div className="p-3.5 rounded-xl bg-[#f0f7f3] border border-[#c4ded0] space-y-2">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[#1f4d3a]">
                   <Volume2 className="w-4 h-4" />
                   <span>Acoustic Vocalization Sample</span>
@@ -367,8 +367,8 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
             )}
 
             {/* Ecological Badges Matrix */}
-            <div className="grid grid-cols-2 gap-2 text-xs font-medium">
-              <div className="p-2.5 bg-[#f8faf8] border border-[#dde1dc]">
+            <div className="grid grid-cols-2 gap-2.5 text-xs font-medium">
+              <div className="p-3 rounded-xl bg-[#f8faf8] border border-[#dde1dc]">
                 <div className="text-[10px] uppercase font-bold text-[#5a635d] flex items-center gap-1">
                   <TreePine className="w-3 h-3 text-[#1f4d3a]" /> Feeding Guild
                 </div>
@@ -377,7 +377,7 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
                 </div>
               </div>
 
-              <div className="p-2.5 bg-[#f8faf8] border border-[#dde1dc]">
+              <div className="p-3 rounded-xl bg-[#f8faf8] border border-[#dde1dc]">
                 <div className="text-[10px] uppercase font-bold text-[#5a635d] flex items-center gap-1">
                   <Layers className="w-3 h-3 text-[#1f4d3a]" /> Habitat Preference
                 </div>
@@ -386,7 +386,7 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
                 </div>
               </div>
 
-              <div className="p-2.5 bg-[#f8faf8] border border-[#dde1dc]">
+              <div className="p-3 rounded-xl bg-[#f8faf8] border border-[#dde1dc]">
                 <div className="text-[10px] uppercase font-bold text-[#5a635d] flex items-center gap-1">
                   <ShieldAlert className="w-3 h-3 text-[#1f4d3a]" /> Foraging Stratum
                 </div>
@@ -395,7 +395,7 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
                 </div>
               </div>
 
-              <div className="p-2.5 bg-[#f8faf8] border border-[#dde1dc]">
+              <div className="p-3 rounded-xl bg-[#f8faf8] border border-[#dde1dc]">
                 <div className="text-[10px] uppercase font-bold text-[#5a635d] flex items-center gap-1">
                   <Clock className="w-3 h-3 text-[#1f4d3a]" /> Vocal Activity
                 </div>
@@ -406,7 +406,7 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
             </div>
 
             {/* Total Detections in Current Scope */}
-            <div className="p-3.5 bg-[#1f4d3a] text-white flex items-center justify-between">
+            <div className="p-4 rounded-xl bg-gradient-to-r from-[#1f4d3a] to-[#16382a] text-white flex items-center justify-between shadow-xs">
               <div>
                 <div className="text-[10px] uppercase tracking-wider font-semibold text-white/80">Project Detections</div>
                 <div className="text-xl font-bold font-mono mt-0.5">{analytics.total.toLocaleString()} calls</div>
@@ -423,15 +423,15 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
         <div className="lg:col-span-7 space-y-6">
 
           {/* Chart 1: Detection Across Months / Time */}
-          <div className="bg-white border border-[#dde1dc] p-4 shadow-2xs">
-            <div className="flex items-center justify-between pb-2 border-b border-[#dde1dc] mb-3">
+          <div className="bg-white border border-[#dde1dc] rounded-2xl p-5 shadow-xs">
+            <div className="flex items-center justify-between pb-2.5 border-b border-[#dde1dc] mb-3">
               <div className="flex items-center gap-2">
                 <Calendar className="w-4 h-4 text-[#1f4d3a]" />
                 <h4 className="text-xs font-bold uppercase tracking-wider text-[#1a1f1c]">
                   Detection Activity Across Months
                 </h4>
               </div>
-              <span className="text-[10px] font-mono text-[#5a635d]">Season 2026 Distribution</span>
+              <span className="text-[10px] font-mono text-[#5a635d] bg-[#f8faf8] px-2.5 py-0.5 rounded-full border border-[#dde1dc]">Season 2026 Distribution</span>
             </div>
             {loadingSpecies || loadingAnalytics ? (
               <div className="h-48 flex items-center justify-center text-xs text-[#8a928c]">
@@ -447,15 +447,15 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
           </div>
 
           {/* Chart 2: Diurnal Activity Patterns (0600-0900 & 1600-1900) */}
-          <div className="bg-white border border-[#dde1dc] p-4 shadow-2xs">
-            <div className="flex items-center justify-between pb-2 border-b border-[#dde1dc] mb-3">
+          <div className="bg-white border border-[#dde1dc] rounded-2xl p-5 shadow-xs">
+            <div className="flex items-center justify-between pb-2.5 border-b border-[#dde1dc] mb-3">
               <div className="flex items-center gap-2">
                 <Clock className="w-4 h-4 text-[#0284c7]" />
                 <h4 className="text-xs font-bold uppercase tracking-wider text-[#1a1f1c]">
                   Diurnal Vocalization by Hour of Day
                 </h4>
               </div>
-              <span className="text-[10px] font-mono text-[#5a635d]">Local Time (06:00-09:00 &amp; 16:00-19:00)</span>
+              <span className="text-[10px] font-mono text-[#5a635d] bg-[#f8faf8] px-2.5 py-0.5 rounded-full border border-[#dde1dc]">Local Time (06:00-09:00 &amp; 16:00-19:00)</span>
             </div>
             {loadingSpecies || loadingAnalytics ? (
               <div className="h-44 flex items-center justify-center text-xs text-[#8a928c]">
@@ -471,15 +471,15 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
           </div>
 
           {/* Station Distribution Table */}
-          <div className="bg-white border border-[#dde1dc] p-4 shadow-2xs">
-            <div className="flex items-center justify-between pb-2 border-b border-[#dde1dc] mb-3">
+          <div className="bg-white border border-[#dde1dc] rounded-2xl p-5 shadow-xs">
+            <div className="flex items-center justify-between pb-2.5 border-b border-[#dde1dc] mb-3">
               <div className="flex items-center gap-2">
                 <MapPin className="w-4 h-4 text-[#1f4d3a]" />
                 <h4 className="text-xs font-bold uppercase tracking-wider text-[#1a1f1c]">
                   Detection Distribution Across Survey Stations
                 </h4>
               </div>
-              <span className="text-[10px] font-mono text-[#5a635d]">Per-Station Breakdown</span>
+              <span className="text-[10px] font-mono text-[#5a635d] bg-[#f8faf8] px-2.5 py-0.5 rounded-full border border-[#dde1dc]">Per-Station Breakdown</span>
             </div>
 
             {analytics.sites && analytics.sites.length > 0 ? (
@@ -487,14 +487,14 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
                 {analytics.sites.map((st) => {
                   const pct = analytics.total > 0 ? ((st.count / analytics.total) * 100).toFixed(1) : '0.0';
                   return (
-                    <div key={st.site_name} className="py-2 flex items-center justify-between text-xs">
+                    <div key={st.site_name} className="py-2.5 px-2 rounded-lg hover:bg-[#f8faf8] transition-colors flex items-center justify-between text-xs">
                       <div className="flex items-center gap-2">
                         <ChevronRight className="w-3.5 h-3.5 text-[#1f4d3a]" />
                         <span className="font-semibold text-[#1a1f1c]">{st.site_name}</span>
                       </div>
                       <div className="flex items-center gap-3 font-mono">
                         <span className="text-[11px] text-[#5a635d]">{pct}%</span>
-                        <span className="font-bold text-[#1f4d3a] bg-[#f0f7f3] px-2 py-0.5 border border-[#dde1dc]">
+                        <span className="font-bold text-[#1f4d3a] bg-[#f0f7f3] px-2.5 py-0.5 rounded-full border border-[#c4ded0]">
                           {st.count.toLocaleString()} calls
                         </span>
                       </div>

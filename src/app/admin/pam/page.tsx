@@ -4241,7 +4241,7 @@ export default function PamAdminPage() {
                         type="button"
                         onClick={() => handleOpenDeleteAllModal()}
                         disabled={isDetectionsLoading || isDeletingAll}
-                        className="px-4 py-2 rounded-none bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 font-black shadow-sm disabled:opacity-40 transition-colors flex items-center gap-1.5 cursor-pointer text-xs"
+                        className="px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 font-black shadow-sm disabled:opacity-40 transition-colors flex items-center gap-1.5 cursor-pointer text-xs"
                         title={pamSelectedSite === 'ALL_SITES' || pamSelectedSite === 'Select Site' || !pamSelectedSite ? 'Move all detections for this entire project to the Recycle Bin' : `Move all detections for site "${scopedSites.find(s => s.id === pamSelectedSite)?.name || pamSelectedSite}" across all recorders to the Recycle Bin`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -4439,7 +4439,7 @@ export default function PamAdminPage() {
 
         return (
           <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
-            <div className="bg-white border border-slate-200 rounded-none shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden text-xs">
+            <div className="bg-white border border-slate-200 rounded-3xl shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden text-xs">
               
               {/* Modal Header */}
               <div className="p-6 bg-gradient-to-r from-rose-950 via-slate-900 to-rose-900 text-white relative shrink-0">
@@ -4447,12 +4447,12 @@ export default function PamAdminPage() {
                   type="button"
                   onClick={() => !isDeletingAll && setIsDeleteAllModalOpen(false)}
                   disabled={isDeletingAll}
-                  className="absolute top-4 right-4 p-2 rounded-none bg-white/10 hover:bg-white/20 text-white transition disabled:opacity-50"
+                  className="absolute top-4 right-4 p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition disabled:opacity-50"
                 >
                   <X className="w-4 h-4" />
                 </button>
                 <div className="flex items-center gap-2 mb-1">
-                  <div className="p-1.5 rounded-none bg-rose-500/20 text-rose-300 border border-rose-500/30">
+                  <div className="p-1.5 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/30">
                     <Trash2 className="w-4 h-4" />
                   </div>
                   <h2 className="text-sm font-black tracking-tight text-white uppercase">
@@ -4470,7 +4470,7 @@ export default function PamAdminPage() {
               <div className="p-6 space-y-4 overflow-y-auto flex-1">
                 
                 {/* Target Scope Card */}
-                <div className="p-4 rounded-none bg-slate-50 border border-slate-200 space-y-2">
+                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
                   <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Target Deletion Scope</div>
                   <div className="grid grid-cols-2 gap-3 text-xs">
                     <div>
@@ -4479,7 +4479,7 @@ export default function PamAdminPage() {
                     </div>
                     <div>
                       <span className="text-[10px] text-slate-400 block font-bold">SITE / SCOPE</span>
-                      <span className={`font-extrabold ${isProjectWide ? 'text-rose-700 bg-rose-50 px-2 py-0.5 rounded-none border border-rose-200' : 'text-slate-800'}`}>
+                      <span className={`font-extrabold ${isProjectWide ? 'text-rose-700 bg-rose-50 px-2.5 py-0.5 rounded-full border border-rose-200' : 'text-slate-800'}`}>
                         {activeSiteName}
                       </span>
                     </div>
@@ -4487,7 +4487,7 @@ export default function PamAdminPage() {
                 </div>
 
                 {/* Recycle Bin Safe Retention Banner */}
-                <div className="p-3.5 rounded-none bg-amber-50 border border-amber-200 flex items-start gap-2.5 text-amber-900">
+                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2.5 text-amber-900">
                   <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                   <div className="text-[11px] leading-relaxed">
                     <strong className="font-bold">30-Day Safe Retention:</strong> Records are moved to the <strong>Recycle Bin</strong> where they can be restored at any time within 30 days. After 30 days or if manually emptied from the Recycle Bin, all server data and audio references are permanently wiped with zero waste storage.
@@ -4495,12 +4495,12 @@ export default function PamAdminPage() {
                 </div>
 
                 {/* Confirmation Checkbox */}
-                <label className="flex items-center gap-2.5 p-2 cursor-pointer select-none border border-slate-200 hover:bg-slate-50">
+                <label className="flex items-center gap-2.5 p-3 rounded-xl cursor-pointer select-none border border-slate-200 hover:bg-slate-50">
                   <input
                     type="checkbox"
                     checked={deleteAllConfirmed}
                     onChange={(e) => setDeleteAllConfirmed(e.target.checked)}
-                    className="w-4 h-4 rounded-none border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer"
+                    className="w-4 h-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer"
                   />
                   <span className="font-bold text-slate-800 text-xs">
                     {isProjectWide 
@@ -4516,7 +4516,7 @@ export default function PamAdminPage() {
                   type="button"
                   onClick={() => setIsDeleteAllModalOpen(false)}
                   disabled={isDeletingAll}
-                  className="px-4 py-2 rounded-none border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition disabled:opacity-50"
+                  className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition disabled:opacity-50"
                 >
                   Cancel
                 </button>
@@ -4524,7 +4524,7 @@ export default function PamAdminPage() {
                   type="button"
                   onClick={handleExecuteDeleteAllDetections}
                   disabled={!deleteAllConfirmed || isDeletingAll}
-                  className="px-5 py-2 rounded-none bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs shadow-md shadow-rose-600/20 disabled:opacity-40 transition flex items-center gap-2"
+                  className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs shadow-md shadow-rose-600/20 disabled:opacity-40 transition flex items-center gap-2"
                 >
                   {isDeletingAll ? (
                     <>
@@ -4933,7 +4933,7 @@ export default function PamAdminPage() {
                   type="button"
                   onClick={handlePurgeExpired}
                   disabled={isRecycleBinLoading}
-                  className="px-3.5 py-1.5 rounded-none border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold flex items-center gap-1.5 transition text-xs"
+                  className="px-3.5 py-1.5 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold flex items-center gap-1.5 transition text-xs"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>Purge Expired</span>
@@ -4942,7 +4942,7 @@ export default function PamAdminPage() {
                   type="button"
                   onClick={loadRecycleBin}
                   disabled={isRecycleBinLoading}
-                  className="px-3.5 py-1.5 rounded-none border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold flex items-center gap-1.5 transition text-xs"
+                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold flex items-center gap-1.5 transition text-xs"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isRecycleBinLoading ? 'animate-spin' : ''}`} />
                   <span>Refresh Bin</span>
@@ -4985,7 +4985,7 @@ export default function PamAdminPage() {
                     recycleBinList.map((item: any) => (
                       <tr key={item.id} className="hover:bg-slate-50/70 transition">
                         <td className="p-3 font-bold">
-                          <span className={`px-2 py-0.5 rounded-none font-mono font-black text-[10px] uppercase ${
+                          <span className={`px-2.5 py-0.5 rounded-full font-mono font-black text-[10px] uppercase ${
                             item.payload?.is_shapefile ? 'bg-amber-100 text-amber-900 border border-amber-200' :
                             item.entity_type === 'project' ? 'bg-purple-100 text-purple-900 border border-purple-200' :
                             item.entity_type === 'site' ? 'bg-blue-100 text-blue-900 border border-blue-200' :
@@ -5000,7 +5000,7 @@ export default function PamAdminPage() {
                         <td className="p-3 font-sans text-slate-700">{item.deleted_by_name || '-'}</td>
                         <td className="p-3 text-slate-500">{new Date(item.deleted_at).toLocaleString()}</td>
                         <td className="p-3">
-                          <span className={`px-2 py-0.5 rounded-none font-mono font-bold text-[10px] ${
+                          <span className={`px-2.5 py-0.5 rounded-full font-mono font-bold text-[10px] ${
                             item.days_left <= 5 ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                           }`}>
                             {item.days_left} {item.days_left === 1 ? 'day' : 'days'} left
@@ -5012,7 +5012,7 @@ export default function PamAdminPage() {
                               type="button"
                               onClick={() => handleRestoreBinItem(item.id)}
                               disabled={restoringBinId === item.id || purgingBinId === item.id}
-                              className="px-3 py-1.5 rounded-none bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-sans font-bold text-xs flex items-center gap-1.5 transition shadow-xs"
+                              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-sans font-bold text-xs flex items-center gap-1.5 transition shadow-xs"
                               title="Restore item and reinstate data"
                             >
                               <RotateCcw className={`w-3.5 h-3.5 ${restoringBinId === item.id ? 'animate-spin' : ''}`} />
@@ -5022,7 +5022,7 @@ export default function PamAdminPage() {
                               type="button"
                               onClick={() => handlePermanentDelete(item.id, item.title || item.entity_id)}
                               disabled={restoringBinId === item.id || purgingBinId === item.id}
-                              className="px-2.5 py-1.5 rounded-none bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-sans font-bold text-xs flex items-center gap-1 transition shadow-xs"
+                              className="px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-sans font-bold text-xs flex items-center gap-1 transition shadow-xs"
                               title="Permanently delete from database and storage"
                             >
                               <Trash2 className={`w-3.5 h-3.5 ${purgingBinId === item.id ? 'animate-spin' : ''}`} />

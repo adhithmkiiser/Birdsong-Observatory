@@ -1222,31 +1222,31 @@ export default function CommonDashboardView({
               </div>
               
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                <div className="p-4 rounded-xl bg-[#f0f7f3] border border-[#dde1dc]">
+                <div className="p-4 rounded-2xl bg-[#f0f7f3] border border-[#dde1dc] hover:border-[#1f4d3a]/40 hover:shadow-xs transition-all">
                   <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#1f4d3a]">Bird of the Year</div>
                   <div className="font-bold text-[#1a1f1c] text-sm truncate mt-1">{stats?.bird_of_year_name || 'N/A'}</div>
                   <div className="text-xs text-[#1f4d3a] font-semibold mt-0.5">{(stats?.bird_of_year_count || 0).toLocaleString()} calls</div>
                 </div>
 
-                <div className="p-4 rounded-xl bg-[#f0f7f3] border border-[#dde1dc]">
+                <div className="p-4 rounded-2xl bg-[#f0f7f3] border border-[#dde1dc] hover:border-[#1f4d3a]/40 hover:shadow-xs transition-all">
                   <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#1f4d3a]">Rarest Find</div>
                   <div className="font-bold text-[#1a1f1c] text-sm truncate mt-1">{stats?.rarest_find_name || 'N/A'}</div>
                   <div className="text-xs text-amber-700 font-semibold mt-0.5">{stats?.rarest_find_count || 0} calls</div>
                 </div>
 
-                <div className="p-4 rounded-xl bg-[#f0f7f3] border border-[#dde1dc]">
+                <div className="p-4 rounded-2xl bg-[#f0f7f3] border border-[#dde1dc] hover:border-[#1f4d3a]/40 hover:shadow-xs transition-all">
                   <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#1f4d3a]">Busiest Day</div>
                   <div className="font-bold text-[#1a1f1c] text-sm truncate mt-1">{stats?.busiest_day_date || 'N/A'}</div>
                   <div className="text-xs text-[#1f4d3a] font-semibold mt-0.5">{(stats?.busiest_day_count || 0).toLocaleString()} calls heard</div>
                 </div>
 
-                <div className="p-4 rounded-xl bg-[#f0f7f3] border border-[#dde1dc]">
+                <div className="p-4 rounded-2xl bg-[#f0f7f3] border border-[#dde1dc] hover:border-[#1f4d3a]/40 hover:shadow-xs transition-all">
                   <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#1f4d3a]">Dawn Champion</div>
                   <div className="font-bold text-[#1a1f1c] text-sm truncate mt-1">{stats?.dawn_champion_name || 'N/A'}</div>
                   <div className="text-xs text-[#5a635d] font-semibold mt-0.5">First song at dawn</div>
                 </div>
 
-                <div className="p-4 rounded-xl bg-[#f0f7f3] border border-[#dde1dc]">
+                <div className="p-4 rounded-2xl bg-[#f0f7f3] border border-[#dde1dc] hover:border-[#1f4d3a]/40 hover:shadow-xs transition-all">
                   <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#1f4d3a]">Night Owl</div>
                   <div className="font-bold text-[#1a1f1c] text-sm truncate mt-1">{stats?.night_owl_name || 'N/A'}</div>
                   <div className="text-xs text-indigo-700 font-semibold mt-0.5">{stats?.night_owl_count || 0} calls after dark</div>
@@ -1446,7 +1446,7 @@ export default function CommonDashboardView({
                 <span>No species selected. Search and select up to 10 species above or click &quot;Top 8 Most Detected&quot;.</span>
               </div>
             ) : (
-              <div style={{ overflowX: 'auto', width: '100%', border: '1px solid #dde1dc', borderRadius: '10px' }}>
+              <div style={{ overflowX: 'auto', width: '100%', border: '1px solid #dde1dc', borderRadius: '14px' }}>
                 <div style={{ minWidth: '800px', padding: '1rem 0' }}>
                   <ReactECharts ref={trendChartRef} option={trendOption} notMerge={true} style={{ height: '420px', width: '100%' }} />
                 </div>
@@ -1480,7 +1480,7 @@ export default function CommonDashboardView({
               </div>
             </div>
 
-            <div style={{ overflowX: 'auto', width: '100%', border: '1px solid #dde1dc', borderRadius: '10px' }}>
+            <div style={{ overflowX: 'auto', width: '100%', border: '1px solid #dde1dc', borderRadius: '14px' }}>
               <div style={{ minWidth: '800px', padding: '1rem 0' }}>
                 <ReactECharts ref={diurnalChartRef} option={diurnalOption} notMerge={true} style={{ height: '420px', width: '100%' }} />
               </div>
@@ -1518,7 +1518,7 @@ export default function CommonDashboardView({
               </div>
             </div>
 
-            <div style={{ overflowX: 'auto', width: '100%', border: '1px solid #dde1dc', borderRadius: '10px' }}>
+            <div style={{ overflowX: 'auto', width: '100%', border: '1px solid #dde1dc', borderRadius: '14px' }}>
               <div style={{ minWidth: '800px', padding: '1rem 0' }}>
                 <ReactECharts ref={diversityChartRef} option={diversityOption} notMerge={true} style={{ height: '420px', width: '100%' }} />
               </div>
