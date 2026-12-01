@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { Bird, Search, Calendar, Clock, MapPin, Volume2, TreePine, ShieldAlert, Layers, ChevronRight } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useDashboardStore } from '@/lib/store/useDashboardStore';
-import { DEFAULT_AVIAN_PLACEHOLDER } from '@/lib/speciesMasterData';
+import { SPECIES_MASTER_LIST, normalizeSpeciesImageUrl } from '@/lib/speciesMasterData';
 import InfoTooltip from '@/components/ui/InfoTooltip';
 
 const ReactECharts = dynamic(() => import('echarts-for-react'), { ssr: false });
@@ -23,6 +23,8 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
   const [selectedSpeciesName, setSelectedSpeciesName] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState('');
   const [showDropdown, setShowDropdown] = useState(false);
+  const [loadingSpecies, setLoadingSpecies] = useState(true);
+  const [imgError, setImgError] = useState(false);
   const [analytics, setAnalytics] = useState<{
     total: number;
     monthly: { month: string; count: number }[];
@@ -32,6 +34,10 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
   const [loadingAnalytics, setLoadingAnalytics] = useState(false);
 
   const searchBoxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [selectedSpeciesName]);
 
   // Click outside search suggestions
   useEffect(() => {
@@ -47,38 +53,63 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
   // 1. Fetch all detected species for this project
   useEffect(() => {
     async function loadSpecies() {
-      const { data: topSp } = await supabase.rpc('get_top_species', {
-        p_limit: 200,
-        p_project_names,
-        p_site_name,
-        p_recorder_name,
-        p_confidence: confidenceThreshold
-      });
-
-      const { data: spMaster } = await supabase.from('species').select('*');
-      const masterMap = new Map<string, any>();
-      (spMaster || []).forEach((s: any) => {
-        masterMap.set(s.common_name.toLowerCase().trim(), s);
-      });
-
-      if (topSp && topSp.length > 0) {
-        const enriched = topSp.map((t: any) => {
-          const m = masterMap.get(t.common_name.toLowerCase().trim()) || {};
-          return {
-            ...m,
-            common_name: t.common_name,
-            count: Number(t.count)
-          };
+      setLoadingSpecies(true);
+      try {
+        const { data: topSp } = await supabase.rpc('get_top_species', {
+          p_limit: 200,
+          p_project_names,
+          p_site_name,
+          p_recorder_name,
+          p_confidence: confidenceThreshold
         });
-        setAllSpeciesList(enriched);
-        if (!selectedSpeciesName && enriched[0]) {
-          setSelectedSpeciesName(enriched[0].common_name);
+
+        const { data: spMaster } = await supabase.from('species').select('*');
+        const masterMap = new Map<string, any>();
+        (spMaster || []).forEach((s: any) => {
+          masterMap.set(s.common_name.toLowerCase().trim(), s);
+        });
+
+        const localFallbackMap = new Map<string, any>();
+        SPECIES_MASTER_LIST.forEach((s) => {
+          localFallbackMap.set(s.common_name.toLowerCase().trim(), s);
+        });
+
+        if (topSp && topSp.length > 0) {
+          const enriched = topSp.map((t: any) => {
+            const key = t.common_name.toLowerCase().trim();
+            const m = masterMap.get(key) || {};
+            const local = localFallbackMap.get(key);
+            const rawImg = m.image_link || local?.image_url || '';
+            return {
+              ...local,
+              ...m,
+              image_link: rawImg ? normalizeSpeciesImageUrl(rawImg) : '',
+              common_name: t.common_name,
+              count: Number(t.count)
+            };
+          });
+          setAllSpeciesList(enriched);
+          const stillExists = selectedSpeciesName && enriched.some((s: any) => s.common_name.toLowerCase() === selectedSpeciesName.toLowerCase());
+          if ((!selectedSpeciesName || !stillExists) && enriched[0]) {
+            setSelectedSpeciesName(enriched[0].common_name);
+          }
+        } else if (spMaster && spMaster.length > 0) {
+          const enrichedMaster = spMaster.map((m: any) => {
+            const local = localFallbackMap.get((m.common_name || '').toLowerCase().trim());
+            const rawImg = m.image_link || local?.image_url || '';
+            return {
+              ...local,
+              ...m,
+              image_link: rawImg ? normalizeSpeciesImageUrl(rawImg) : ''
+            };
+          });
+          setAllSpeciesList(enrichedMaster);
+          if (!selectedSpeciesName && enrichedMaster[0]) {
+            setSelectedSpeciesName(enrichedMaster[0].common_name);
+          }
         }
-      } else if (spMaster && spMaster.length > 0) {
-        setAllSpeciesList(spMaster);
-        if (!selectedSpeciesName && spMaster[0]) {
-          setSelectedSpeciesName(spMaster[0].common_name);
-        }
+      } finally {
+        setLoadingSpecies(false);
       }
     }
     loadSpecies();
@@ -94,6 +125,7 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
           p_common_name: selectedSpeciesName,
           p_project_names,
           p_site_name,
+          p_recorder_name,
           p_confidence: confidenceThreshold
         });
         if (data && !error) {
@@ -106,7 +138,7 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
       }
     }
     fetchAnalytics();
-  }, [selectedSpeciesName, p_project_names, p_site_name, confidenceThreshold]);
+  }, [selectedSpeciesName, p_project_names, p_site_name, p_recorder_name, confidenceThreshold]);
 
   // Active species metadata
   const currentSpeciesMeta = useMemo(() => {
@@ -256,13 +288,17 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
                   }`}
                 >
                   <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 bg-[#e8eee9] border border-[#dde1dc] overflow-hidden flex-shrink-0">
-                      <img
-                        src={sp.image_link || DEFAULT_AVIAN_PLACEHOLDER}
-                        alt={sp.common_name}
-                        className="w-full h-full object-cover"
-                        onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_AVIAN_PLACEHOLDER; }}
-                      />
+                    <div className="w-8 h-8 bg-white border border-[#cbd5e1] overflow-hidden flex-shrink-0 flex items-center justify-center">
+                      {sp.image_link ? (
+                        <img
+                          src={sp.image_link}
+                          alt={sp.common_name}
+                          className="w-full h-full object-cover"
+                          onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
+                        />
+                      ) : (
+                        <Bird className="w-4 h-4 text-slate-300" />
+                      )}
                     </div>
                     <div>
                       <div className="text-xs text-[#1a1f1c] font-semibold">{sp.common_name}</div>
@@ -288,13 +324,15 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
         <div className="lg:col-span-5 bg-white border border-[#dde1dc] p-5 flex flex-col justify-between shadow-2xs">
           <div className="space-y-4">
             {/* Image Banner */}
-            <div className="relative h-64 w-full bg-[#111827] overflow-hidden border border-[#dde1dc]">
-              <img
-                src={currentSpeciesMeta?.image_link || DEFAULT_AVIAN_PLACEHOLDER}
-                alt={selectedSpeciesName}
-                className="w-full h-full object-cover"
-                onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_AVIAN_PLACEHOLDER; }}
-              />
+            <div className="relative h-64 w-full bg-white overflow-hidden border border-[#cbd5e1] flex items-center justify-center">
+              {!loadingSpecies && currentSpeciesMeta?.image_link && !imgError ? (
+                <img
+                  src={currentSpeciesMeta.image_link}
+                  alt={selectedSpeciesName}
+                  className="w-full h-full object-cover"
+                  onError={() => setImgError(true)}
+                />
+              ) : null}
               <div className="absolute top-3 right-3 flex items-center gap-1.5">
                 <span className={`text-[10px] font-black uppercase px-2.5 py-1 border shadow-xs ${getIUCNStyle(currentSpeciesMeta?.iucn_status)}`}>
                   {currentSpeciesMeta?.iucn_status || 'Least Concern'}
@@ -395,7 +433,11 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
               </div>
               <span className="text-[10px] font-mono text-[#5a635d]">Season 2026 Distribution</span>
             </div>
-            {analytics.monthly && analytics.monthly.length > 0 ? (
+            {loadingSpecies || loadingAnalytics ? (
+              <div className="h-48 flex items-center justify-center text-xs text-[#8a928c]">
+                Loading monthly detection records...
+              </div>
+            ) : analytics.monthly && analytics.monthly.length > 0 ? (
               <ReactECharts option={monthlyChartOption} style={{ height: '200px', width: '100%' }} />
             ) : (
               <div className="h-48 flex items-center justify-center text-xs text-[#8a928c]">
@@ -415,7 +457,11 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
               </div>
               <span className="text-[10px] font-mono text-[#5a635d]">Local Time (06:00-09:00 &amp; 16:00-19:00)</span>
             </div>
-            {analytics.hourly && analytics.hourly.length > 0 ? (
+            {loadingSpecies || loadingAnalytics ? (
+              <div className="h-44 flex items-center justify-center text-xs text-[#8a928c]">
+                Loading diurnal activity...
+              </div>
+            ) : analytics.hourly && analytics.hourly.length > 0 ? (
               <ReactECharts option={hourlyChartOption} style={{ height: '180px', width: '100%' }} />
             ) : (
               <div className="h-44 flex items-center justify-center text-xs text-[#8a928c]">

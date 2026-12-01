@@ -303,16 +303,20 @@ AS $func$
 $func$;
 
 -- 9. get_species_analytics
+DROP FUNCTION IF EXISTS public.get_species_analytics(text, text[], text, double precision);
+DROP FUNCTION IF EXISTS public.get_species_analytics(text, text[], text, text, double precision);
+
 CREATE OR REPLACE FUNCTION public.get_species_analytics(
     p_common_name text,
     p_project_names text[] DEFAULT NULL,
     p_site_name text DEFAULT 'ALL_SITES',
+    p_recorder_name text DEFAULT 'ALL_RECORDERS',
     p_confidence double precision DEFAULT 0.10
 )
 RETURNS json
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path TO 'public', 'pg_temp'
 AS $$
 DECLARE
     v_sp_id int;
@@ -335,6 +339,14 @@ BEGIN
           AND r.conf_band >= public.conf_band_min(p_confidence)
           AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names))
           AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name OR st.unique_site_id = p_site_name)
+          AND (
+            p_recorder_name = 'ALL_RECORDERS'
+            OR LOWER(st.recorder_id) = LOWER(p_recorder_name)
+            OR st.recorder_id ILIKE p_recorder_name || '%'
+            OR p_recorder_name ILIKE st.recorder_id || '%'
+            OR st.unique_site_id ILIKE '%_' || p_recorder_name || '%'
+            OR st.unique_site_id ILIKE '%_' || p_recorder_name
+          )
         GROUP BY substring(r.day::text from 1 for 7)
         ORDER BY month ASC
     ) m;
@@ -348,6 +360,14 @@ BEGIN
           AND r.conf_band >= public.conf_band_min(p_confidence)
           AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names))
           AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name OR st.unique_site_id = p_site_name)
+          AND (
+            p_recorder_name = 'ALL_RECORDERS'
+            OR LOWER(st.recorder_id) = LOWER(p_recorder_name)
+            OR st.recorder_id ILIKE p_recorder_name || '%'
+            OR p_recorder_name ILIKE st.recorder_id || '%'
+            OR st.unique_site_id ILIKE '%_' || p_recorder_name || '%'
+            OR st.unique_site_id ILIKE '%_' || p_recorder_name
+          )
         GROUP BY r.hour
         ORDER BY r.hour ASC
     ) h;
@@ -361,6 +381,14 @@ BEGIN
           AND r.conf_band >= public.conf_band_min(p_confidence)
           AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names))
           AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name OR st.unique_site_id = p_site_name)
+          AND (
+            p_recorder_name = 'ALL_RECORDERS'
+            OR LOWER(st.recorder_id) = LOWER(p_recorder_name)
+            OR st.recorder_id ILIKE p_recorder_name || '%'
+            OR p_recorder_name ILIKE st.recorder_id || '%'
+            OR st.unique_site_id ILIKE '%_' || p_recorder_name || '%'
+            OR st.unique_site_id ILIKE '%_' || p_recorder_name
+          )
         GROUP BY st.name
         ORDER BY count DESC
     ) s;
@@ -372,13 +400,74 @@ BEGIN
     WHERE r.species_id = v_sp_id
       AND r.conf_band >= public.conf_band_min(p_confidence)
       AND (p_project_names IS NULL OR r.project_id = ANY(p_project_names))
-      AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name OR st.unique_site_id = p_site_name);
+      AND (p_site_name = 'ALL_SITES' OR st.name = p_site_name OR st.unique_site_id = p_site_name)
+      AND (
+        p_recorder_name = 'ALL_RECORDERS'
+        OR LOWER(st.recorder_id) = LOWER(p_recorder_name)
+        OR st.recorder_id ILIKE p_recorder_name || '%'
+        OR p_recorder_name ILIKE st.recorder_id || '%'
+        OR st.unique_site_id ILIKE '%_' || p_recorder_name || '%'
+        OR st.unique_site_id ILIKE '%_' || p_recorder_name
+      );
 
     RETURN json_build_object(
         'total', v_total,
         'monthly', COALESCE(v_monthly, '[]'::json),
         'hourly', COALESCE(v_hourly, '[]'::json),
         'sites', COALESCE(v_sites, '[]'::json)
+    );
+END;
+$$;
+
+-- 10. delete_shapefile (fast server-side soft delete to recycle bin)
+CREATE OR REPLACE FUNCTION public.delete_shapefile(
+    p_id text,
+    p_user uuid DEFAULT NULL,
+    p_user_name text DEFAULT 'Admin',
+    p_reason text DEFAULT 'Deleted from observatory console'
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $$
+DECLARE
+    sf public.shapefiles%ROWTYPE;
+BEGIN
+    SELECT * INTO sf FROM public.shapefiles WHERE id = p_id;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('found', false);
+    END IF;
+
+    IF sf.target_type = 'project' AND sf.project_id IS NOT NULL THEN
+        UPDATE public.projects SET has_shapefile = false, shapefile_url = NULL WHERE id = sf.project_id;
+    ELSIF sf.target_type = 'site' AND sf.site_id IS NOT NULL THEN
+        UPDATE public.sites
+        SET has_shapefile = false, shapefile_url = NULL
+        WHERE unique_site_id = sf.site_id
+           OR (sf.site_id ~ '^[0-9]+$' AND id = sf.site_id::bigint);
+    END IF;
+
+    INSERT INTO public.recycle_bin (
+        entity_type, entity_id, project_id, title, payload,
+        deleted_by, deleted_by_name, reason
+    ) VALUES (
+        'site',
+        sf.id,
+        sf.project_id,
+        'Shapefile deleted: ' || COALESCE(sf.name, sf.id),
+        jsonb_build_object('is_shapefile', true) || to_jsonb(sf),
+        p_user,
+        p_user_name,
+        p_reason
+    );
+
+    DELETE FROM public.shapefiles WHERE id = p_id;
+
+    RETURN jsonb_build_object(
+        'found', true,
+        'id', sf.id,
+        'name', COALESCE(sf.name, sf.id)
     );
 END;
 $$;
@@ -393,5 +482,6 @@ GRANT EXECUTE ON FUNCTION public.get_diurnal_data TO dashboard_ro, birdsong_serv
 GRANT EXECUTE ON FUNCTION public.get_available_dates TO dashboard_ro, birdsong_service, authenticator;
 GRANT EXECUTE ON FUNCTION public.get_species_hour_matrix TO dashboard_ro, birdsong_service, authenticator;
 GRANT EXECUTE ON FUNCTION public.get_species_analytics TO dashboard_ro, birdsong_service, authenticator;
+GRANT EXECUTE ON FUNCTION public.delete_shapefile TO birdsong_service, authenticator;
 
 NOTIFY pgrst, 'reload schema';

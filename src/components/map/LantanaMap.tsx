@@ -224,7 +224,7 @@ export default function LantanaMap({
     let isMounted = true;
     async function fetchShapefiles() {
       try {
-        const queryParam = projectId && projectId !== 'ALL' && projectId !== 'ALL_LANTANA' ? `&projectId=${encodeURIComponent(projectId)}` : '';
+        const queryParam = projectId && projectId !== 'ALL' && projectId !== 'ALL_LANTANA' && projectId !== 'ALL_PROJECTS' ? `&projectId=${encodeURIComponent(projectId)}` : '';
         const res = await fetch(`/api/db/shapefiles?all=true${queryParam}`);
         if (!res.ok) return;
         const data = await res.json();
@@ -283,7 +283,7 @@ export default function LantanaMap({
       const shapeProj = String((shape as any).projectId || (shape as any).project_id || '').toLowerCase().trim();
 
       // 1. Explicit Project match
-      if (normProj && normProj !== 'all' && normProj !== 'all_lantana') {
+      if (normProj && normProj !== 'all' && normProj !== 'all_lantana' && normProj !== 'all_projects') {
         const matchesProj = tId === normProj || tId.startsWith(normProj + '_') || shapeProj === normProj;
         if (matchesProj) {
           return true;

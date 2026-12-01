@@ -170,60 +170,26 @@ export async function DELETE(req: NextRequest) {
     }
 
     const sanitizedId = id.trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+    const userName = user.name || user.full_name || 'Admin';
 
-    // 1. Fetch existing shapefile before deletion
-    const { data: shapefile } = await supabaseAdmin
-      .from('shapefiles')
-      .select('*')
-      .eq('id', sanitizedId)
-      .maybeSingle();
+    // Perform soft-delete + unflag + recycle_bin archival atomically inside PostgreSQL (zero GeoJSON network transfer)
+    const { data: rpcRes, error: rpcErr } = await supabaseAdmin.rpc('delete_shapefile', {
+      p_id: sanitizedId,
+      p_user: user.id || null,
+      p_user_name: userName,
+      p_reason: 'Deleted from observatory console'
+    });
 
-    if (!shapefile) {
+    if (rpcErr) throw rpcErr;
+
+    if (!rpcRes || rpcRes.found === false) {
       return NextResponse.json({ error: 'Shapefile not found' }, { status: 404 });
     }
-
-    // 2. Unflag has_shapefile in associated project or site
-    try {
-      if (shapefile.target_type === 'project' && shapefile.project_id) {
-        await supabaseAdmin.from('projects').update({ has_shapefile: false, shapefile_url: null }).eq('id', shapefile.project_id);
-      } else if (shapefile.target_type === 'site' && shapefile.site_id) {
-        await supabaseAdmin.from('sites').update({ has_shapefile: false, shapefile_url: null }).or(`id.eq.${!isNaN(Number(shapefile.site_id)) ? Number(shapefile.site_id) : 0},unique_site_id.eq."${shapefile.site_id}"`);
-      }
-    } catch (flagErr) {
-      console.warn('[shapefiles/DELETE] Warning unflagging has_shapefile:', flagErr);
-    }
-
-    // 3. Move to recycle bin with 30-day retention
-    const userName = user.name || user.full_name || 'Admin';
-    try {
-      await supabaseAdmin
-        .from('recycle_bin')
-        .insert([{
-          entity_type: 'site',
-          entity_id: sanitizedId,
-          project_id: shapefile.project_id || null,
-          title: `Shapefile deleted: ${shapefile.name || sanitizedId}`,
-          payload: { is_shapefile: true, ...shapefile },
-          deleted_by: user.id,
-          deleted_by_name: userName,
-          reason: 'Deleted from observatory console'
-        }]);
-    } catch (binErr: any) {
-      console.warn('[shapefiles/DELETE] recycle_bin note:', binErr);
-    }
-
-    // 4. Remove from active shapefiles
-    const { error } = await supabaseAdmin
-      .from('shapefiles')
-      .delete()
-      .eq('id', sanitizedId);
-
-    if (error) throw error;
 
     return NextResponse.json({
       success: true,
       id: sanitizedId,
-      message: `Shapefile "${shapefile.name || sanitizedId}" moved to Recycle Bin (30-day retention).`
+      message: `Shapefile "${rpcRes.name || sanitizedId}" moved to Recycle Bin (30-day retention).`
     });
   } catch (error: any) {
     console.error('[shapefiles/DELETE] Error:', error);

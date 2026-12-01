@@ -10,7 +10,7 @@ export async function GET(req: NextRequest) {
   try {
     const { data, error } = await supabaseAdmin
       .from('recycle_bin')
-      .select('*')
+      .select('id, entity_type, entity_id, project_id, title, trash_table, row_count, original_paths, trash_folder, linked_bin_id, deleted_by, deleted_by_name, reason, deleted_at, purge_at, status')
       .eq('status', 'in_bin')
       .order('deleted_at', { ascending: false });
 

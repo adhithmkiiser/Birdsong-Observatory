@@ -57,7 +57,7 @@ const MONTH_NAMES = [
 export interface CommonDashboardViewProps {
   initialProject?: string;
   initialSite?: string;
-  initialTab?: 'summary' | 'map' | 'heatmap' | 'trends' | 'diurnal' | 'diversity';
+  initialTab?: 'summary' | 'map' | 'heatmap' | 'trends' | 'diurnal' | 'diversity' | 'species';
 }
 
 export default function CommonDashboardView({
@@ -252,7 +252,7 @@ export default function CommonDashboardView({
         const querySite = initialSite || urlParams.get('site');
         const queryTab = initialTab || (urlParams.get('tab') as any);
 
-        if (queryTab && ['summary', 'map', 'heatmap', 'trends', 'diurnal', 'diversity'].includes(queryTab)) {
+        if (queryTab && ['summary', 'map', 'heatmap', 'trends', 'diurnal', 'diversity', 'species'].includes(queryTab)) {
           setActiveTab(queryTab);
         }
 
@@ -476,18 +476,18 @@ export default function CommonDashboardView({
     }
   }, [selectedProjectId, uniqueSites, visibleRecorders]);
 
-  // Derived filter params for RPC queries - include project ID, title, and station names
+  // Derived filter params for RPC queries - strictly scoped to PAM projects in this dashboard
   const p_project_names = useMemo(() => {
-    if (selectedProjectId === 'ALL_PROJECTS') return null;
+    if (selectedProjectId === 'ALL_PROJECTS') {
+      const pamIds = projectsList.map(p => p.id).filter(Boolean);
+      return pamIds.length > 0 ? pamIds : ['__NONE__'];
+    }
     const proj = projectsList.find(p => p.id === selectedProjectId);
     const names = [selectedProjectId];
     if (proj?.name) names.push(proj.name);
     if (proj?.title) names.push(proj.title);
-    visibleStations.forEach(s => {
-      if (s.station_name) names.push(s.station_name);
-    });
     return Array.from(new Set(names.filter(Boolean)));
-  }, [selectedProjectId, visibleStations, projectsList]);
+  }, [selectedProjectId, projectsList]);
 
   const p_site_name = activeStationName;
 
@@ -545,7 +545,7 @@ export default function CommonDashboardView({
 
   // 3. Fetch Top Species & Available Dates (when trends, diversity or diurnal tabs open)
   useEffect(() => {
-    if (loading || (activeTab !== 'trends' && activeTab !== 'diurnal' && activeTab !== 'diversity')) return;
+    if (loading || projectsList.length === 0 || (activeTab !== 'trends' && activeTab !== 'diurnal' && activeTab !== 'diversity')) return;
     async function initOptions() {
       const [topRes, datesRes] = await Promise.all([
         supabase.rpc('get_top_species', {
@@ -584,11 +584,11 @@ export default function CommonDashboardView({
       }
     }
     initOptions();
-  }, [activeTab, p_project_names, p_site_name, p_recorder_name, confidenceThreshold, loading]);
+  }, [activeTab, p_project_names, p_site_name, p_recorder_name, confidenceThreshold, loading, projectsList.length]);
 
   // 4. Fetch Trend Data (only on trends tab)
   useEffect(() => {
-    if (activeTab !== 'trends' || selectedSpecies.length === 0 || loading) return;
+    if (activeTab !== 'trends' || selectedSpecies.length === 0 || loading || projectsList.length === 0) return;
     async function fetchTrend() {
       const { data } = await supabase.rpc('get_trend_data', {
         p_species: selectedSpecies, p_project_names, p_site_name, p_recorder_name, p_confidence: confidenceThreshold
@@ -596,11 +596,11 @@ export default function CommonDashboardView({
       if (data) setTrendData(data);
     }
     fetchTrend();
-  }, [activeTab, selectedSpecies, p_project_names, p_site_name, p_recorder_name, confidenceThreshold, loading]);
+  }, [activeTab, selectedSpecies, p_project_names, p_site_name, p_recorder_name, confidenceThreshold, loading, projectsList.length]);
 
   // 5. Fetch Diversity Data (only on diversity tab)
   useEffect(() => {
-    if (activeTab !== 'diversity' || !diversityYear || !diversityMonth || loading) return;
+    if (activeTab !== 'diversity' || !diversityYear || !diversityMonth || loading || projectsList.length === 0) return;
     async function fetchDiversity() {
       const { data } = await supabase.rpc('get_diversity_data', {
         p_project_names, p_site_name, p_recorder_name, p_confidence: confidenceThreshold,
@@ -609,11 +609,11 @@ export default function CommonDashboardView({
       if (data) setDiversityData(data);
     }
     fetchDiversity();
-  }, [activeTab, diversityYear, diversityMonth, p_project_names, p_site_name, p_recorder_name, confidenceThreshold, loading]);
+  }, [activeTab, diversityYear, diversityMonth, p_project_names, p_site_name, p_recorder_name, confidenceThreshold, loading, projectsList.length]);
 
   // 6. Fetch Diurnal Data (only on diurnal tab)
   useEffect(() => {
-    if (activeTab !== 'diurnal' || !diurnalDate || loading) return;
+    if (activeTab !== 'diurnal' || !diurnalDate || loading || projectsList.length === 0) return;
     async function fetchDiurnal() {
       const { data } = await supabase.rpc('get_diurnal_data', {
         p_project_names, p_site_name, p_recorder_name, p_confidence: confidenceThreshold,
@@ -622,7 +622,7 @@ export default function CommonDashboardView({
       if (data) setDiurnalData(data);
     }
     fetchDiurnal();
-  }, [activeTab, diurnalDate, p_project_names, p_site_name, p_recorder_name, confidenceThreshold, loading]);
+  }, [activeTab, diurnalDate, p_project_names, p_site_name, p_recorder_name, confidenceThreshold, loading, projectsList.length]);
 
   // Toggle species selection with max 10 enforcement
   const handleToggleSpecies = (speciesName: string) => {
@@ -1273,7 +1273,7 @@ export default function CommonDashboardView({
                 showRichnessLegend={true}
                 minSpecies={minSpecies}
                 maxSpecies={maxSpecies}
-                projectId={selectedProjectId !== 'ALL' ? selectedProjectId : undefined}
+                projectId={selectedProjectId !== 'ALL_PROJECTS' && selectedProjectId !== 'ALL' ? selectedProjectId : undefined}
                 selectedSiteId={activeStationName !== 'ALL_SITES' ? activeStationName : undefined}
                 onSelectSite={(siteName, siteId) => {
                   const matched = visibleStations.find(s => s.id === siteId || s.station_name === siteName);

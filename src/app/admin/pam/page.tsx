@@ -4629,7 +4629,12 @@ export default function PamAdminPage() {
                   </div>
                 ) : inspectGeoJson ? (
                   <pre className="p-4 rounded-xl bg-slate-950 text-emerald-400 font-mono text-[10px] leading-relaxed max-h-64 overflow-auto border border-slate-800 select-all">
-                    {JSON.stringify(inspectGeoJson, null, 2)}
+                    {(() => {
+                      const str = JSON.stringify(inspectGeoJson, null, 2);
+                      return str.length > 30000
+                        ? str.slice(0, 30000) + '\n\n... [Preview truncated for fast rendering — click "Download GeoJSON" for complete file]'
+                        : str;
+                    })()}
                   </pre>
                 ) : (
                   <div className="p-6 rounded-xl bg-slate-50 border border-dashed border-slate-200 text-center text-slate-400">
