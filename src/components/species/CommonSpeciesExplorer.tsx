@@ -52,18 +52,24 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
 
   // 1. Fetch all detected species for this project
   useEffect(() => {
+    let isCurrent = true;
     async function loadSpecies() {
       setLoadingSpecies(true);
       try {
-        const { data: topSp } = await supabase.rpc('get_top_species', {
-          p_limit: 200,
-          p_project_names,
-          p_site_name,
-          p_recorder_name,
-          p_confidence: confidenceThreshold
-        });
+        const [{ data: topSp, error: topErr }, { data: spMaster, error: spErr }] = await Promise.all([
+          supabase.rpc('get_top_species', {
+            p_limit: 200,
+            p_project_names,
+            p_site_name,
+            p_recorder_name,
+            p_confidence: confidenceThreshold
+          }),
+          supabase.from('species').select('*')
+        ]);
+        if (!isCurrent) return;
+        if (topErr) console.error('[CommonSpeciesExplorer] get_top_species error:', topErr);
+        if (spErr) console.error('[CommonSpeciesExplorer] species load error:', spErr);
 
-        const { data: spMaster } = await supabase.from('species').select('*');
         const masterMap = new Map<string, any>();
         (spMaster || []).forEach((s: any) => {
           masterMap.set(s.common_name.toLowerCase().trim(), s);
@@ -109,15 +115,17 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
           }
         }
       } finally {
-        setLoadingSpecies(false);
+        if (isCurrent) setLoadingSpecies(false);
       }
     }
     loadSpecies();
+    return () => { isCurrent = false; };
   }, [p_project_names, p_site_name, p_recorder_name, confidenceThreshold]);
 
   // 2. Fetch detailed species analytics when selected
   useEffect(() => {
     if (!selectedSpeciesName) return;
+    let isCurrent = true;
     async function fetchAnalytics() {
       setLoadingAnalytics(true);
       try {
@@ -128,16 +136,19 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
           p_recorder_name,
           p_confidence: confidenceThreshold
         });
+        if (!isCurrent) return;
+        if (error) console.error('[CommonSpeciesExplorer] get_species_analytics error:', error);
         if (data && !error) {
           setAnalytics(data);
         }
       } catch (err) {
-        console.error('Error fetching species analytics:', err);
+        if (isCurrent) console.error('Error fetching species analytics:', err);
       } finally {
-        setLoadingAnalytics(false);
+        if (isCurrent) setLoadingAnalytics(false);
       }
     }
     fetchAnalytics();
+    return () => { isCurrent = false; };
   }, [selectedSpeciesName, p_project_names, p_site_name, p_recorder_name, confidenceThreshold]);
 
   // Active species metadata

@@ -323,20 +323,26 @@ export default function LiveDashboardPage() {
         if (totalCount > 0) {
           const pageSize = 1000;
           const numPages = Math.ceil(totalCount / pageSize);
-          const chunkPromises = [];
-          for (let i = 0; i < numPages; i++) {
-            const offset = i * pageSize;
-            chunkPromises.push(
-              supabase
-                .from('live_detections')
-                .select('*')
-                .order('timestamp', { ascending: false })
-                .range(offset, offset + pageSize - 1)
-                .then(res => res.data || [])
-            );
+          for (let start = 0; start < numPages; start += 3) {
+            if (!isCurrent) return;
+            const batchPromises = [];
+            for (let i = start; i < Math.min(start + 3, numPages); i++) {
+              const offset = i * pageSize;
+              batchPromises.push(
+                supabase
+                  .from('live_detections')
+                  .select('*')
+                  .order('timestamp', { ascending: false })
+                  .range(offset, offset + pageSize - 1)
+                  .then(res => {
+                    if (res.error) throw res.error;
+                    return res.data || [];
+                  })
+              );
+            }
+            const batchResults = await Promise.all(batchPromises);
+            batchResults.forEach(chunk => detData.push(...chunk));
           }
-          const chunks = await Promise.all(chunkPromises);
-          detData = chunks.flat();
         }
 
         if (!isCurrent) return;

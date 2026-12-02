@@ -254,60 +254,43 @@ export default function LantanaDashboardPage() {
     loadMeta();
   }, [currentRole, currentUser]);
 
-  // Load Lantana sites/detections when selected project changes
+  // Load Lantana sites/detections when selected project changes (wait for metadata & query param resolution first)
   useEffect(() => {
+    if (!metaLoaded) return;
     let isCurrent = true;
 
     async function loadProject() {
       setLoading(true);
-      setLoadingProgress(0);
+      setLoadingProgress(15);
       try {
         let siteQuery = supabase.from('lantana_sites').select('*').order('site_name');
         
-        if (projectsList.length === 0 && metaLoaded) {
+        if (projectsList.length === 0) {
           siteQuery = siteQuery.eq('id', 'NONE');
         } else if (selectedProjectId !== 'ALL_LANTANA') {
           siteQuery = siteQuery.or(`project_id.eq.${selectedProjectId},id.like.${selectedProjectId}_%`);
         }
         
         if (currentRole === 'Site Manager') {
-            const allowedSites = currentUser?.assignedSites || [];
-            if (allowedSites.length > 0) {
-                siteQuery = siteQuery.or(`id.in.(${allowedSites.join(',')}),site_name.in.(${allowedSites.join(',')})`);
-            }
+          const allowedSites = currentUser?.assignedSites || [];
+          if (allowedSites.length > 0) {
+            siteQuery = siteQuery.or(`id.in.(${allowedSites.join(',')}),site_name.in.(${allowedSites.join(',')})`);
+          }
         }
 
-        const buildDetQuery = () => {
-          let q = supabase.from('resto_detections').select('site_pk, species_id, recorder_id, detected_at, confidence').order('id');
-          if (selectedProjectId !== 'ALL_LANTANA') {
-            q = q.eq('project_id', selectedProjectId);
-          } else {
-            if (currentRole === 'Project Manager' || currentRole === 'Site Manager') {
-              const allowedProjIds = projectsList.map(p => p.id);
-              if (allowedProjIds.length > 0) q = q.in('project_id', allowedProjIds);
-              else q = q.eq('id', 'NONE');
-            }
-          }
-          if (currentRole === 'Site Manager') {
-            const allowedSites = currentUser?.assignedSites || [];
-            if (allowedSites.length > 0) {
-              const numericSitePks = (allSitesRegistry || [])
-                .filter((s: any) => allowedSites.includes(s.id) || allowedSites.includes(s.site_name) || allowedSites.includes(s.name) || allowedSites.includes(s.site_id))
-                .map((s: any) => Number(s.id))
-                .filter((n: number) => !isNaN(n));
-              if (numericSitePks.length > 0) q = q.in('site_pk', numericSitePks);
-            }
-          }
-          return q;
-        };
-
-        const countQuery = supabase.from('resto_detections').select('*', { count: 'exact', head: true });
-        if (selectedProjectId !== 'ALL_LANTANA') countQuery.eq('project_id', selectedProjectId);
-        else if (currentRole === 'Project Manager' || currentRole === 'Site Manager') {
-          const allowedProjIds = projectsList.map(p => p.id);
-          if (allowedProjIds.length > 0) countQuery.in('project_id', allowedProjIds);
-          else countQuery.eq('id', 'NONE');
+        // Resolve project & site filters for fast single-call server aggregation
+        let targetProjIds: string[] | null = null;
+        if (selectedProjectId !== 'ALL_LANTANA') {
+          targetProjIds = [selectedProjectId];
+        } else if (currentRole === 'Project Manager' || currentRole === 'Site Manager') {
+          const allowedProjIds = projectsList.map(p => p.id).filter(Boolean);
+          targetProjIds = allowedProjIds.length > 0 ? allowedProjIds : ['__NONE__'];
+        } else {
+          const visibleIds = projectsList.map(p => p.id).filter(Boolean);
+          targetProjIds = visibleIds.length > 0 ? visibleIds : ['__NONE__'];
         }
+
+        let targetSitePks: number[] | null = null;
         if (currentRole === 'Site Manager') {
           const allowedSites = currentUser?.assignedSites || [];
           if (allowedSites.length > 0) {
@@ -315,53 +298,80 @@ export default function LantanaDashboardPage() {
               .filter((s: any) => allowedSites.includes(s.id) || allowedSites.includes(s.site_name) || allowedSites.includes(s.name) || allowedSites.includes(s.site_id))
               .map((s: any) => Number(s.id))
               .filter((n: number) => !isNaN(n));
-            if (numericSitePks.length > 0) countQuery.in('site_pk', numericSitePks);
+            if (numericSitePks.length > 0) targetSitePks = numericSitePks;
           }
         }
 
-        // Check in-memory cache first for instant loads
-        const cacheKey = `lantana_dets_${selectedProjectId}_${currentRole}`;
+        const cacheKey = `lantana_summary_v2_${selectedProjectId}_${currentRole}`;
         const cachedDets = typeof window !== 'undefined' ? (window as any)[cacheKey] : null;
 
         let sbSites: any[] = [];
         let sbDets: any[] = [];
 
         if (cachedDets) {
-          const [sitesRes] = await Promise.all([siteQuery]);
+          const sitesRes = await siteQuery;
           if (!isCurrent) return;
           sbSites = sitesRes.data || [];
           sbDets = cachedDets;
+          setLoadingProgress(100);
         } else {
-          const [sitesRes, countRes] = await Promise.all([siteQuery, countQuery]);
+          setLoadingProgress(35);
+          const [sitesRes, rpcRes] = await Promise.all([
+            siteQuery,
+            supabase.rpc('get_lantana_detections_summary', {
+              p_project_ids: targetProjIds,
+              p_site_pks: targetSitePks
+            })
+          ]);
           if (!isCurrent) return;
           sbSites = sitesRes.data || [];
-          const totalCount = countRes.count || 0;
 
-          if (totalCount > 0) {
-            const pageSize = 1000;
-            const numPages = Math.ceil(totalCount / pageSize);
-            
-            const promises = [];
-            for (let i = 0; i < numPages; i++) {
-              const offset = i * pageSize;
-              promises.push(
-                buildDetQuery().range(offset, offset + pageSize - 1).then(res => res.data || [])
-              );
-            }
-            
-            let completed = 0;
-            const results = await Promise.all(promises.map(async p => {
-              const res = await p;
-              if (!isCurrent) return [];
-              completed++;
-              setLoadingProgress(prev => Math.max(prev || 0, Math.min(100, (completed / numPages) * 100)));
-              return res;
-            }));
-
-            if (!isCurrent) return;
-            sbDets = results.flat();
+          if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+            sbDets = rpcRes.data;
             if (typeof window !== 'undefined') {
               (window as any)[cacheKey] = sbDets;
+            }
+            setLoadingProgress(100);
+          } else {
+            // Safe bounded-concurrency fallback (max 3 concurrent requests, never drops pages)
+            console.warn('[Lantana] Summary RPC unavailable, falling back to batched range fetch:', rpcRes.error);
+            const buildDetQuery = () => {
+              let q = supabase.from('resto_detections').select('site_pk, species_id, recorder_id, detected_at, confidence').order('id');
+              if (targetProjIds) q = q.in('project_id', targetProjIds);
+              if (targetSitePks) q = q.in('site_pk', targetSitePks);
+              return q;
+            };
+            const countQuery = supabase.from('resto_detections').select('*', { count: 'exact', head: true });
+            if (targetProjIds) countQuery.in('project_id', targetProjIds);
+            if (targetSitePks) countQuery.in('site_pk', targetSitePks);
+            const countRes = await countQuery;
+            const totalCount = countRes.count || 0;
+
+            if (totalCount > 0) {
+              const pageSize = 1000;
+              const numPages = Math.ceil(totalCount / pageSize);
+              const allRows: any[] = [];
+              for (let start = 0; start < numPages; start += 3) {
+                if (!isCurrent) return;
+                const batchPromises = [];
+                for (let i = start; i < Math.min(start + 3, numPages); i++) {
+                  const offset = i * pageSize;
+                  batchPromises.push(
+                    buildDetQuery().range(offset, offset + pageSize - 1).then(res => {
+                      if (res.error) throw res.error;
+                      return res.data || [];
+                    })
+                  );
+                }
+                const batchResults = await Promise.all(batchPromises);
+                batchResults.forEach(chunk => allRows.push(...chunk));
+                setLoadingProgress(Math.min(100, Math.round(((start + 3) / numPages) * 100)));
+              }
+              if (!isCurrent) return;
+              sbDets = allRows;
+              if (typeof window !== 'undefined' && allRows.length >= totalCount) {
+                (window as any)[cacheKey] = sbDets;
+              }
             }
           }
         }
@@ -422,6 +432,17 @@ export default function LantanaDashboardPage() {
   const dataRaw = useMemo(() => {
     const spIdxMap = speciesIdxMap;
     const detections = (rawDetections || []).map((d: any) => {
+      if (Array.isArray(d)) {
+        // Grouped tuple from get_lantana_detections_summary: [site_pk, recorder_id, species_id, hr, cband, cnt]
+        const [sitePk, recId, spId, hr, cband, cnt] = d;
+        const siteName = sitePkMap.get(Number(sitePk)) || '';
+        const recKey = `${siteName}/${recId}`;
+        const recIdx = recorderKeyToIdx.get(recKey.toLowerCase());
+        const spName = speciesIdMap.get(Number(spId)) || '';
+        const spIdx = spIdxMap.get(spName.toLowerCase());
+        if (recIdx === undefined || spIdx === undefined) return null;
+        return [recIdx, spIdx, Number(cnt) || 1, Number(hr) || 0, Math.max(0, Math.min(100, Number(cband) || 0))];
+      }
       const siteName = (d.site_pk ? sitePkMap.get(Number(d.site_pk)) : null) || d.site_name || d.site_group || d.recorder_id;
       const recKey = `${siteName}/${d.recorder_id}`;
       const recIdx = recorderKeyToIdx.get(recKey.toLowerCase());
@@ -438,7 +459,7 @@ export default function LantanaDashboardPage() {
         hour = Math.floor(Number(d.start_time) / 3600) % 24;
       }
       const conf = Math.round(((d.confidence || d.threshold || 0) * 100));
-      return [recIdx, spIdx, 0, hour, Math.max(0, Math.min(100, conf))];
+      return [recIdx, spIdx, 1, hour, Math.max(0, Math.min(100, conf))];
     }).filter(Boolean);
 
     return {
@@ -523,9 +544,11 @@ export default function LantanaDashboardPage() {
     const detectionsMap: Record<string, number> = {};
     const spSiteMatrix: Record<string, Record<string, number>> = {};
     const hourlyMap: Record<string, Record<number, number>> = {};
+    let totalDetectionsCount = 0;
 
     filteredDetections.forEach((d: any) => {
-      const [recIdx, spIdx, , hour] = d;
+      const [recIdx, spIdx, rawCount, hour] = d;
+      const callCount = Number(rawCount) || 1;
       detectedSp.add(spIdx);
       activeRecs.add(recIdx);
       const rec = recorders[recIdx];
@@ -534,12 +557,13 @@ export default function LantanaDashboardPage() {
       const spName = speciesList[spIdx];
       if (!richnessMap[key]) richnessMap[key] = new Set<number>();
       richnessMap[key].add(spIdx);
-      detectionsMap[key] = (detectionsMap[key] || 0) + 1;
+      detectionsMap[key] = (detectionsMap[key] || 0) + callCount;
+      totalDetectionsCount += callCount;
       if (spName) {
         if (!spSiteMatrix[spName]) spSiteMatrix[spName] = {};
-        spSiteMatrix[spName][key] = (spSiteMatrix[spName][key] || 0) + 1;
+        spSiteMatrix[spName][key] = (spSiteMatrix[spName][key] || 0) + callCount;
         if (!hourlyMap[spName]) hourlyMap[spName] = {};
-        hourlyMap[spName][hour] = (hourlyMap[spName][hour] || 0) + 1;
+        hourlyMap[spName][hour] = (hourlyMap[spName][hour] || 0) + callCount;
       }
     });
 
@@ -551,7 +575,7 @@ export default function LantanaDashboardPage() {
 
     return {
       uniqueSpecies: detectedSp.size,
-      totalDetections: filteredDetections.length,
+      totalDetections: totalDetectionsCount,
       activeRecorders: activeRecs.size,
       filesProcessed,
       filesExpected,

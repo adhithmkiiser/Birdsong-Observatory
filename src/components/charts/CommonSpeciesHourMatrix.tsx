@@ -19,6 +19,7 @@ export default function CommonSpeciesHourMatrix({ p_project_names, p_site_name, 
   const { confidenceThreshold } = useDashboardStore();
   
   const [matrixData, setMatrixData] = useState<any[]>([]);
+  const [loadingMatrix, setLoadingMatrix] = useState(true);
   const [matrixSearch, setMatrixSearch] = useState('');
   const [matrixTopN, setMatrixTopN] = useState('25');
   const [matrixSort, setMatrixSort] = useState<'detections' | 'alphabetical'>('detections');
@@ -26,16 +27,25 @@ export default function CommonSpeciesHourMatrix({ p_project_names, p_site_name, 
   const hourLabels = Array.from({ length: 24 }, (_, i) => `${i.toString().padStart(2, '0')}:00`);
 
   useEffect(() => {
+    let isCurrent = true;
     async function fetchData() {
-      const { data } = await supabase.rpc('get_species_hour_matrix', {
-        p_confidence: confidenceThreshold,
-        p_project_names,
-        p_recorder_name,
-        p_site_name
-      });
-      if (data) setMatrixData(data);
+      setLoadingMatrix(true);
+      try {
+        const { data, error } = await supabase.rpc('get_species_hour_matrix', {
+          p_confidence: confidenceThreshold,
+          p_project_names,
+          p_recorder_name,
+          p_site_name
+        });
+        if (!isCurrent) return;
+        if (error) console.error('[CommonSpeciesHourMatrix] RPC error:', error);
+        if (data) setMatrixData(data);
+      } finally {
+        if (isCurrent) setLoadingMatrix(false);
+      }
     }
     fetchData();
+    return () => { isCurrent = false; };
   }, [p_project_names, p_site_name, p_recorder_name, confidenceThreshold]);
 
   const { matrixOption, matrixHeight, yCount } = useMemo(() => {
@@ -227,7 +237,11 @@ export default function CommonSpeciesHourMatrix({ p_project_names, p_site_name, 
         </div>
       </div>
 
-      {yCount === 0 ? (
+      {loadingMatrix ? (
+        <div className="py-10 text-center space-y-2">
+          <div className="text-[11px] text-slate-500 font-medium">Loading species hour detection matrix...</div>
+        </div>
+      ) : yCount === 0 ? (
         <div className="py-10 text-center space-y-2">
           <div className="text-[11px] text-slate-500 font-medium">No species match the current filter.</div>
         </div>

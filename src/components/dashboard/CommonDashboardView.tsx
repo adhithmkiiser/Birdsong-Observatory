@@ -507,14 +507,17 @@ export default function CommonDashboardView({
 
   // 1. Fetch Summary Stats (only when on summary tab or not yet loaded)
   useEffect(() => {
+    if (projectsList.length === 0 || loading) return;
+    let isCurrent = true;
     async function fetchStats() {
-      if (projectsList.length === 0 || loading) return;
       const { data, error } = await supabase.rpc('get_dashboard_stats', {
         p_project_names,
         p_site_name,
         p_recorder_name,
         p_confidence: confidenceThreshold
       });
+      if (!isCurrent) return;
+      if (error) console.error('[CommonDashboard] get_dashboard_stats error:', error);
       if (!error && data) {
         setStats(data);
       }
@@ -522,30 +525,34 @@ export default function CommonDashboardView({
     if (activeTab === 'summary' || !stats) {
       fetchStats();
     }
+    return () => { isCurrent = false; };
   }, [activeTab, p_project_names, p_site_name, p_recorder_name, confidenceThreshold, loading, projectsList.length]);
 
   // 2. Fetch Map Sites Data (when map tab is open)
   useEffect(() => {
+    if (projectsList.length === 0 || loading || activeTab !== 'map') return;
+    let isCurrent = true;
     async function fetchMapData() {
-      if (projectsList.length === 0 || loading) return;
       const { data, error } = await supabase.rpc('get_map_sites_data', {
         p_project_names,
         p_site_name,
         p_recorder_name,
         p_confidence: confidenceThreshold
       });
+      if (!isCurrent) return;
+      if (error) console.error('[CommonDashboard] get_map_sites_data error:', error);
       if (!error && data) {
         setMapSitesData(data);
       }
     }
-    if (activeTab === 'map') {
-      fetchMapData();
-    }
+    fetchMapData();
+    return () => { isCurrent = false; };
   }, [activeTab, p_project_names, p_site_name, p_recorder_name, confidenceThreshold, loading, projectsList.length]);
 
   // 3. Fetch Top Species & Available Dates (when trends, diversity or diurnal tabs open)
   useEffect(() => {
     if (loading || projectsList.length === 0 || (activeTab !== 'trends' && activeTab !== 'diurnal' && activeTab !== 'diversity')) return;
+    let isCurrent = true;
     async function initOptions() {
       const [topRes, datesRes] = await Promise.all([
         supabase.rpc('get_top_species', {
@@ -555,6 +562,10 @@ export default function CommonDashboardView({
           p_project_names, p_site_name, p_recorder_name, p_confidence: confidenceThreshold
         })
       ]);
+      if (!isCurrent) return;
+
+      if (topRes?.error) console.error('[CommonDashboard] get_top_species error:', topRes.error);
+      if (datesRes?.error) console.error('[CommonDashboard] get_available_dates error:', datesRes.error);
 
       if (topRes && topRes.data) {
         const rawList = topRes.data.map((d: any) => ({
@@ -573,9 +584,9 @@ export default function CommonDashboardView({
         setAvailableDates(dates);
         const latest = dates[0];
         const [y, m] = latest.split('-');
-        setDiversityYear(y);
-        setDiversityMonth(m);
-        setDiurnalDate(latest);
+        setDiversityYear(prev => (prev && dates.some((dt: string) => dt.startsWith(prev))) ? prev : y);
+        setDiversityMonth(prev => prev || m);
+        setDiurnalDate(prev => (prev && dates.includes(prev)) ? prev : latest);
       } else {
         setAvailableDates([]);
         setDiversityYear('');
@@ -584,44 +595,57 @@ export default function CommonDashboardView({
       }
     }
     initOptions();
+    return () => { isCurrent = false; };
   }, [activeTab, p_project_names, p_site_name, p_recorder_name, confidenceThreshold, loading, projectsList.length]);
 
   // 4. Fetch Trend Data (only on trends tab)
   useEffect(() => {
     if (activeTab !== 'trends' || selectedSpecies.length === 0 || loading || projectsList.length === 0) return;
+    let isCurrent = true;
     async function fetchTrend() {
-      const { data } = await supabase.rpc('get_trend_data', {
+      const { data, error } = await supabase.rpc('get_trend_data', {
         p_species: selectedSpecies, p_project_names, p_site_name, p_recorder_name, p_confidence: confidenceThreshold
       });
+      if (!isCurrent) return;
+      if (error) console.error('[CommonDashboard] get_trend_data error:', error);
       if (data) setTrendData(data);
     }
     fetchTrend();
+    return () => { isCurrent = false; };
   }, [activeTab, selectedSpecies, p_project_names, p_site_name, p_recorder_name, confidenceThreshold, loading, projectsList.length]);
 
   // 5. Fetch Diversity Data (only on diversity tab)
   useEffect(() => {
     if (activeTab !== 'diversity' || !diversityYear || !diversityMonth || loading || projectsList.length === 0) return;
+    let isCurrent = true;
     async function fetchDiversity() {
-      const { data } = await supabase.rpc('get_diversity_data', {
+      const { data, error } = await supabase.rpc('get_diversity_data', {
         p_project_names, p_site_name, p_recorder_name, p_confidence: confidenceThreshold,
         p_year: diversityYear, p_month: diversityMonth
       });
+      if (!isCurrent) return;
+      if (error) console.error('[CommonDashboard] get_diversity_data error:', error);
       if (data) setDiversityData(data);
     }
     fetchDiversity();
+    return () => { isCurrent = false; };
   }, [activeTab, diversityYear, diversityMonth, p_project_names, p_site_name, p_recorder_name, confidenceThreshold, loading, projectsList.length]);
 
   // 6. Fetch Diurnal Data (only on diurnal tab)
   useEffect(() => {
     if (activeTab !== 'diurnal' || !diurnalDate || loading || projectsList.length === 0) return;
+    let isCurrent = true;
     async function fetchDiurnal() {
-      const { data } = await supabase.rpc('get_diurnal_data', {
+      const { data, error } = await supabase.rpc('get_diurnal_data', {
         p_project_names, p_site_name, p_recorder_name, p_confidence: confidenceThreshold,
         p_date: diurnalDate
       });
+      if (!isCurrent) return;
+      if (error) console.error('[CommonDashboard] get_diurnal_data error:', error);
       if (data) setDiurnalData(data);
     }
     fetchDiurnal();
+    return () => { isCurrent = false; };
   }, [activeTab, diurnalDate, p_project_names, p_site_name, p_recorder_name, confidenceThreshold, loading, projectsList.length]);
 
   // Toggle species selection with max 10 enforcement
