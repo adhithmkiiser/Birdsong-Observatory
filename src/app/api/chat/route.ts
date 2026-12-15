@@ -438,12 +438,23 @@ CURRENTLY ACTIVE PAGE & FILTERS:
 ${JSON.stringify(pageContext, null, 2)}`;
 }
 
+function getGeminiApiKey(): string {
+  const raw =
+    process.env.GEMINI_API_KEY ||
+    process.env.GOOGLE_API_KEY ||
+    process.env.GOOGLE_GEMINI_API_KEY ||
+    process.env.GEMINI_KEY ||
+    process.env.NEXT_PUBLIC_GEMINI_API_KEY ||
+    '';
+  return raw.trim().replace(/^['"]|['"]$/g, '');
+}
+
 async function runWithGemini(
   messages: ChatMessage[],
   systemPrompt: string,
   executeTool: (name: string, args: Record<string, any>) => Promise<any>
 ): Promise<{ reply: string; provider: string } | null> {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = getGeminiApiKey();
   if (!apiKey) return null;
 
   const modelCandidates = [
@@ -721,7 +732,7 @@ export async function POST(req: NextRequest) {
 
     // 3. Direct Database Fallback if keys are not configured yet or API is temporarily unavailable
     const lastUserMsg = [...cleanMessages].reverse().find(m => m.role === 'user')?.content || '';
-    const hasConfiguredAiKey = Boolean(process.env.GEMINI_API_KEY || process.env.GROQ_API_KEY);
+    const hasConfiguredAiKey = Boolean(getGeminiApiKey() || process.env.GROQ_API_KEY?.trim());
     const fallbackResult = await runLocalDatabaseFallback(lastUserMsg, pageContext, executeTool, hasConfiguredAiKey);
     return NextResponse.json(fallbackResult);
   } catch (err: any) {
