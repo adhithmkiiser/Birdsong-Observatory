@@ -54,17 +54,6 @@ export function Header() {
             About
           </Link>
 
-          <Link
-            href="/species"
-            className={`px-3.5 py-1.5 rounded-full transition-all ${
-              isSpecies 
-                ? 'bg-[#eaf3ee] text-[#1f4d3a] font-semibold' 
-                : 'text-[#5a635d] hover:text-[#1f4d3a] hover:bg-[#f5f7f5]'
-            }`}
-          >
-            Species
-          </Link>
-
           {/* Admin link if permitted */}
           {(currentRole === 'Admin' || currentRole === 'Project Manager' || currentRole === 'Site Manager') && (
             <Link
@@ -128,13 +117,6 @@ export function Header() {
             className="block py-1 text-[#1a1f1c]"
           >
             About
-          </Link>
-          <Link
-            href="/species"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block py-1 text-[#1a1f1c]"
-          >
-            Species
           </Link>
           {(currentRole === 'Admin' || currentRole === 'Project Manager' || currentRole === 'Site Manager') && (
             <Link

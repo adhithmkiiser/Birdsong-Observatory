@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { usePathname } from 'next/navigation';
-import { MessageSquare, X, Send, Sparkles, RotateCcw, Bird, Loader2 } from 'lucide-react';
+import { X, Send, Sparkles, RotateCcw, Bird, Loader2 } from 'lucide-react';
 import { useDashboardStore } from '@/lib/store/useDashboardStore';
 import { useRole } from '@/components/layout/RoleContext';
 import { apiFetch } from '@/lib/apiClient';
@@ -246,30 +246,38 @@ export function ObservatoryChatbot() {
       {/* Open Floating Chat Panel */}
       {isOpen && (
         <div className="mb-3 w-[380px] max-w-[calc(100vw-2rem)] h-[540px] max-h-[calc(100vh-7rem)] bg-white border border-[#dde1dc] rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-3 duration-200">
-          {/* Header */}
-          <div className="px-4 py-3.5 bg-gradient-to-r from-[#1f4d3a] via-[#1b4332] to-[#143326] text-white flex items-center justify-between gap-2 shrink-0">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-full bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
-                <Bird className="w-4 h-4 text-emerald-200" />
+          {/* Header - Soft Google-inspired Light Blue Gradient + Dotted Matrix */}
+          <div
+            className="px-4 py-3 border-b border-[#bfdbfe] flex items-center justify-between gap-2 shrink-0 relative overflow-hidden"
+            style={{
+              backgroundColor: '#e8f2ff',
+              backgroundImage:
+                'radial-gradient(rgba(37, 99, 235, 0.16) 1px, transparent 1px), linear-gradient(135deg, #f0f7ff 0%, #e0eeff 55%, #dbeafe 100%)',
+              backgroundSize: '9px 9px, 100% 100%'
+            }}
+          >
+            <div className="flex items-center gap-2.5 min-w-0 relative z-10">
+              <div className="w-8 h-8 rounded-xl bg-white/90 border border-[#93c5fd] shadow-2xs flex items-center justify-center shrink-0">
+                <Bird className="w-4 h-4 text-[#1d4ed8]" />
               </div>
               <div className="min-w-0">
-                <div className="text-xs font-bold tracking-tight flex items-center gap-1.5">
-                  <span>Observatory Assistant</span>
-                  <Sparkles className="w-3 h-3 text-emerald-300" />
+                <div className="text-xs font-bold tracking-tight text-[#0f294a] flex items-center gap-1.5">
+                  <span>Sholakili AI</span>
+                  <Sparkles className="w-3 h-3 text-[#2563eb]" />
                 </div>
-                <div className="text-[10px] font-mono text-emerald-100/85 truncate" title={activeScopeLabel}>
-                  Scope: {activeScopeLabel}
+                <div className="text-[10px] font-mono text-[#1e40af]/80 truncate" title={activeScopeLabel}>
+                  {activeScopeLabel}
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-1 shrink-0 relative z-10">
               {messages.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setMessages([])}
                   title="Clear conversation"
-                  className="p-1.5 rounded-full hover:bg-white/15 text-emerald-100 hover:text-white transition-colors"
+                  className="p-1.5 rounded-full hover:bg-white/70 text-[#1e40af] transition-colors"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                 </button>
@@ -278,7 +286,7 @@ export function ObservatoryChatbot() {
                 type="button"
                 onClick={() => setIsOpen(false)}
                 title="Close chat"
-                className="p-1.5 rounded-full hover:bg-white/15 text-emerald-100 hover:text-white transition-colors"
+                className="p-1.5 rounded-full hover:bg-white/70 text-[#1e40af] transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -290,11 +298,11 @@ export function ObservatoryChatbot() {
             {messages.length === 0 ? (
               <div className="space-y-4">
                 <div className="p-3.5 rounded-2xl bg-white border border-[#dde1dc] shadow-2xs text-xs text-[#374151] leading-relaxed">
-                  <div className="font-semibold text-[#1f4d3a] mb-1">
-                    Ask anything about the Observatory
+                  <div className="font-semibold text-[#1e40af] mb-1">
+                    Hi, I&apos;m Sholakili AI
                   </div>
-                  I can analyze detections, compare habitats (<code className="text-[11px] bg-[#f0f7f3] px-1 rounded">LC</code> vs{' '}
-                  <code className="text-[11px] bg-[#fbeee8] px-1 rounded">LI</code>), check station richness, or summarize bird species ecology directly from the live database.
+                  Ask me about acoustic detections, compare <code className="text-[11px] bg-[#f0f7f3] px-1 rounded">LC</code> vs{' '}
+                  <code className="text-[11px] bg-[#fbeee8] px-1 rounded">LI</code> habitats, check station richness, or explore bird species ecology from the live database.
                 </div>
 
                 <div className="space-y-1.5">
@@ -367,13 +375,13 @@ export function ObservatoryChatbot() {
               onChange={(e) => setInput(e.target.value)}
               placeholder="Ask about species, stations, or calls..."
               disabled={isSending}
-              className="flex-1 px-3.5 py-2 rounded-xl bg-[#f5f6f4] border border-[#dde1dc] text-xs text-[#1a1f1c] placeholder:text-[#8a928c] focus:outline-none focus:bg-white focus:border-[#1f4d3a] transition-all"
+              className="flex-1 px-3.5 py-2 rounded-xl bg-[#f5f6f4] border border-[#dde1dc] text-xs text-[#1a1f1c] placeholder:text-[#8a928c] focus:outline-none focus:bg-white focus:border-[#2563eb] transition-all"
             />
             <button
               type="submit"
               disabled={!input.trim() || isSending}
               aria-label="Send message"
-              className="w-9 h-9 rounded-xl bg-[#1f4d3a] hover:bg-[#173b2c] disabled:opacity-40 text-white flex items-center justify-center transition-all shrink-0 cursor-pointer shadow-xs"
+              className="w-9 h-9 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-40 text-white flex items-center justify-center transition-all shrink-0 cursor-pointer shadow-xs"
             >
               <Send className="w-4 h-4" />
             </button>
@@ -381,20 +389,28 @@ export function ObservatoryChatbot() {
         </div>
       )}
 
-      {/* Floating Launcher Pill Button */}
+      {/* Compact Light-Blue Dotted Launcher Pill Button (Google-inspired) */}
       <button
         type="button"
         onClick={() => setIsOpen(prev => !prev)}
-        className="ml-auto flex items-center gap-2 px-4 py-3 rounded-full bg-gradient-to-r from-[#1f4d3a] to-[#173b2c] hover:from-[#173b2c] hover:to-[#0f281e] text-white shadow-lg hover:shadow-xl border border-emerald-400/30 transition-all duration-200 hover:scale-[1.03] active:scale-[0.98] cursor-pointer"
-        aria-label={isOpen ? 'Close Observatory AI Assistant' : 'Open Observatory AI Assistant'}
+        style={{
+          backgroundColor: '#e8f2ff',
+          backgroundImage:
+            'radial-gradient(rgba(37, 99, 235, 0.22) 1px, transparent 1px), linear-gradient(135deg, #f0f7ff 0%, #dbeafe 55%, #bfdbfe 100%)',
+          backgroundSize: '7px 7px, 100% 100%'
+        }}
+        className="ml-auto flex items-center gap-2 px-3.5 py-2 rounded-full text-[#1e3a8a] shadow-md hover:shadow-lg border border-[#93c5fd] hover:border-[#60a5fa] transition-all duration-200 hover:scale-[1.03] active:scale-[0.98] cursor-pointer"
+        aria-label={isOpen ? 'Close Sholakili AI' : 'Open Sholakili AI'}
       >
-        {isOpen ? (
-          <X className="w-4 h-4 text-emerald-200" />
-        ) : (
-          <MessageSquare className="w-4 h-4 text-emerald-200" />
-        )}
-        <span className="text-xs font-semibold tracking-tight hidden sm:inline">
-          {isOpen ? 'Close AI' : 'Ask Observatory AI'}
+        <span className="w-5 h-5 rounded-full bg-white/90 border border-[#bfdbfe] flex items-center justify-center shadow-2xs shrink-0">
+          {isOpen ? (
+            <X className="w-3 h-3 text-[#2563eb]" />
+          ) : (
+            <Sparkles className="w-3 h-3 text-[#2563eb]" />
+          )}
+        </span>
+        <span className="text-xs font-semibold tracking-tight">
+          {isOpen ? 'Close' : 'Sholakili AI'}
         </span>
       </button>
     </div>
