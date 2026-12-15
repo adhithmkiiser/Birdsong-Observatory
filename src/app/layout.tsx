@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { Header } from '@/components/layout/Header';
 import { RoleProvider, useRole } from '@/components/layout/RoleContext';
+import { ObservatoryChatbot } from '@/components/chat/ObservatoryChatbot';
 import { supabase } from '@/lib/supabase';
 
 const OFFLINE_THRESHOLD_MS = 2 * 60 * 1000;
@@ -96,6 +97,7 @@ function LayoutInner({ children }: { children: React.ReactNode }) {
           {children}
         </main>
       </div>
+      <ObservatoryChatbot />
     </div>
   );
 }

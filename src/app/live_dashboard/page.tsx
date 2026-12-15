@@ -53,6 +53,7 @@ import { formatPercent } from '@/lib/utils';
 import { supabase } from '@/lib/supabase';
 import { ReportGeneratorModal } from '@/components/reports/ReportGeneratorModal';
 import DashboardLoader from '@/components/ui/DashboardLoader';
+import { useDashboardStore } from '@/lib/store/useDashboardStore';
 import {
   SPECIES_MASTER_LIST,
   normalizeSpeciesKey,
@@ -176,6 +177,7 @@ export default function LiveDashboardPage() {
   // Search & Filter (Default 60% confidence standard for verified bioacoustic detections)
   const [searchQuery, setSearchQuery] = useState('');
   const [minConfidence, setMinConfidence] = useState(0.60);
+  const setPageContext = useDashboardStore(s => s.setPageContext);
 
   // Species Accumulation Filter States
   const [accumulationInterval, setAccumulationInterval] = useState<'daily' | 'weekly' | 'monthly' | 'yearly'>('daily');
@@ -799,6 +801,42 @@ export default function LiveDashboardPage() {
       .sort((a, b) => b.detections - a.detections)
       .slice(0, 10);
   }, [filteredDetections]);
+
+  // Publish live dashboard context for the global AI assistant
+  useEffect(() => {
+    const proj = liveProjects.find(p => p.id === selectedProjectId);
+    setPageContext({
+      dashboardType: 'live',
+      projectId: selectedProjectId,
+      projectName: selectedProjectId === 'ALL' ? 'All Live Detector Projects' : (proj?.name || proj?.title || selectedProjectId),
+      siteName: selectedSiteId,
+      recorderId: selectedStationId,
+      confidenceThreshold: minConfidence,
+      activeTab,
+      metricsSummary: {
+        totalDetections,
+        uniqueSpecies,
+        stationsCount: stationsList.length,
+        topSpecies: topSpeciesData.map(s => `${s.species} (${s.detections})`)
+      }
+    });
+  }, [
+    selectedProjectId,
+    selectedSiteId,
+    selectedStationId,
+    minConfidence,
+    activeTab,
+    liveProjects,
+    totalDetections,
+    uniqueSpecies,
+    stationsList.length,
+    topSpeciesData,
+    setPageContext
+  ]);
+
+  useEffect(() => {
+    return () => setPageContext(null);
+  }, [setPageContext]);
 
   // Available Years from detections
   const availableYears = useMemo(() => {

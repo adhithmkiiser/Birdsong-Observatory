@@ -37,6 +37,7 @@ import {
 } from 'lucide-react';
 import InfoTooltip from '@/components/ui/InfoTooltip';
 import { ReportGeneratorModal } from '@/components/reports/ReportGeneratorModal';
+import { useDashboardStore } from '@/lib/store/useDashboardStore';
 
 // ─── Exact Audio Player replication from BirdSearch.tsx ──────────────────────
 const AudioPlayer: React.FC<{ src: string; speciesName: string }> = ({ src, speciesName }) => {
@@ -170,6 +171,7 @@ export default function LantanaDashboardPage() {
   const [selectedSiteGroup, setSelectedSiteGroup] = useState('All');
   const [selectedRecorder, setSelectedRecorder] = useState('All');
   const [confidenceThreshold, setConfidenceThreshold] = useState(0.70);
+  const setPageContext = useDashboardStore(s => s.setPageContext);
 
   // BirdSearch state
   const [searchQuery, setSearchQuery] = useState('');
@@ -993,6 +995,52 @@ export default function LantanaDashboardPage() {
     });
     return { lcCount, liCount, lcDets, liDets };
   }, [filteredRecorders, stats.siteDetections]);
+
+  // Publish live Lantana context for the global AI assistant
+  useEffect(() => {
+    const proj = projectsList.find(p => p.id === selectedProjectId);
+    setPageContext({
+      dashboardType: 'lantana',
+      projectId: selectedProjectId,
+      projectName: selectedProjectId === 'ALL_LANTANA' ? 'All Lantana Projects' : (proj?.name || proj?.title || selectedProjectId),
+      siteName: selectedSiteGroup,
+      recorderId: selectedRecorder,
+      confidenceThreshold,
+      activeTab,
+      metricsSummary: {
+        uniqueSpecies: stats.uniqueSpecies,
+        totalDetections: stats.totalDetections,
+        activeRecorders: filteredRecorders.length,
+        filesProcessed: stats.filesProcessed,
+        filesExpected: stats.filesExpected,
+        lcDetections: habitatStats.lcDets,
+        lcStations: habitatStats.lcCount,
+        liDetections: habitatStats.liDets,
+        liStations: habitatStats.liCount,
+        topSpecies: topSpeciesSummary.map(s => `${s.name} (${s.detections})`),
+        threatenedSpeciesCount: rareThreatenedSpeciesSummary.length,
+        selectedSpeciesProfile: selectedSpecies || null
+      }
+    });
+  }, [
+    selectedProjectId,
+    selectedSiteGroup,
+    selectedRecorder,
+    confidenceThreshold,
+    activeTab,
+    projectsList,
+    stats,
+    filteredRecorders.length,
+    habitatStats,
+    topSpeciesSummary,
+    rareThreatenedSpeciesSummary.length,
+    selectedSpecies,
+    setPageContext
+  ]);
+
+  useEffect(() => {
+    return () => setPageContext(null);
+  }, [setPageContext]);
 
   // CSV Exporters
   const triggerDownload = (content: string, filename: string) => {

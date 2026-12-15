@@ -77,6 +77,7 @@ export default function CommonDashboardView({
     setRecorder,
     setConfidence,
     setSelectedSpecies,
+    setPageContext,
   } = useDashboardStore();
 
   // Check if the logged-in user is assigned to the currently selected PAM project
@@ -492,6 +493,51 @@ export default function CommonDashboardView({
   const p_site_name = activeStationName;
 
   const p_recorder_name = selectedRecorderId;
+
+  // Publish live dashboard context for the global AI assistant
+  useEffect(() => {
+    const proj = projectsList.find(p => p.id === selectedProjectId);
+    const projTitle = selectedProjectId === 'ALL_PROJECTS'
+      ? `All PAM Projects (${projectsList.map(p => p.name || p.title || p.id).join(', ')})`
+      : (proj?.name || proj?.title || selectedProjectId);
+
+    setPageContext({
+      dashboardType: 'commonPam',
+      projectId: selectedProjectId,
+      projectName: projTitle,
+      siteName: activeStationName,
+      recorderId: selectedRecorderId,
+      confidenceThreshold,
+      activeTab,
+      metricsSummary: {
+        pamProjectIds: projectsList.map(p => p.id),
+        totalStations: uniqueSites.length,
+        totalRecorderNodes: visibleStations.length,
+        totalDetections: stats?.total_detections ?? null,
+        uniqueSpecies: stats?.unique_species ?? null,
+        birdOfYear: stats?.bird_of_year_name ? `${stats.bird_of_year_name} (${stats.bird_of_year_count} calls)` : null,
+        rarestFind: stats?.rarest_find_name ? `${stats.rarest_find_name} (${stats.rarest_find_count} calls)` : null,
+        busiestDay: stats?.busiest_day_date ? `${stats.busiest_day_date} (${stats.busiest_day_count} calls)` : null,
+        topSpeciesSample: rankedSpecies.slice(0, 10)
+      }
+    });
+  }, [
+    selectedProjectId,
+    activeStationName,
+    selectedRecorderId,
+    confidenceThreshold,
+    activeTab,
+    projectsList,
+    uniqueSites.length,
+    visibleStations.length,
+    stats,
+    rankedSpecies,
+    setPageContext
+  ]);
+
+  useEffect(() => {
+    return () => setPageContext(null);
+  }, [setPageContext]);
 
   // Reset cached chart and view data when project changes so fresh data is loaded
   useEffect(() => {
