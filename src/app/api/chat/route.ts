@@ -28,7 +28,12 @@ const TOOL_DECLARATIONS = [
       'List all visible BirdSong Observatory monitoring projects (Common PAM, Lantana Restoration, Live Detectors) with site counts, species counts, and total detections.',
     parameters: {
       type: 'object',
-      properties: {}
+      properties: {
+        project_type: {
+          type: 'string',
+          description: 'Optional filter: "ALL", "PAM", "Lantana", or "Live". Defaults to "ALL".'
+        }
+      }
     }
   },
   {
@@ -164,13 +169,18 @@ async function createToolExecutor(allowedProjects: any[]) {
   return async function executeTool(name: string, args: Record<string, any> = {}) {
     try {
       if (name === 'list_projects_overview') {
+        const typeFilter = args.project_type && args.project_type !== 'ALL' ? String(args.project_type).toLowerCase().trim() : null;
+        const targetList = typeFilter
+          ? allowedProjects.filter(p => String(p.project_type || 'PAM').toLowerCase() === typeFilter)
+          : allowedProjects;
+
         const [{ data: sites }, { data: lantanaSites }] = await Promise.all([
           supabaseAdmin.from('sites').select('id, project_id, name'),
           supabaseAdmin.from('lantana_sites').select('id, project_id')
         ]);
 
         const summaries = await Promise.all(
-          allowedProjects.map(async (p) => {
+          targetList.map(async (p) => {
             if (p.project_type === 'Live') {
               const { count } = await supabaseAdmin
                 .from('live_detections')
