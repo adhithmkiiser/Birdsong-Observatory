@@ -25,5 +25,7 @@ services:
         value: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYmlyZHNvbmdfc2VydmljZSIsImlzcyI6ImJpcmRzb25nLWF1dGgiLCJpYXQiOjE3OTU3NTkxOTksImV4cCI6MTk1MzQzOTE5OX0.thhqJc6yWQi5ZfvGu4WoJDzyUrFRjR8fiMHq823QyaE
       - key: RESEND_API_KEY
         sync: false
+      - key: GEMINI_API_KEY
+        sync: false
       - key: FROM_EMAIL
         value: BirdSong Observatory <noreply@contact.birdsongobservatory.in>
