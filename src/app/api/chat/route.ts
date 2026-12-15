@@ -421,7 +421,7 @@ async function createToolExecutor(allowedProjects: any[]) {
 
 function buildSystemPrompt(pageContext: PageContextPayload, allowedProjects: any[]) {
   const projSummary = allowedProjects.map(p => `${p.id} (${p.name}, type=${p.project_type || 'PAM'})`).join('; ');
-  return `You are Sholakili AI, the BirdSong Observatory Assistant for the Bird Ecology Lab at IISER Tirupati (named after the Nilgiri Sholakili songbird).
+  return `You are Iora, the BirdSong Observatory Assistant for the Bird Ecology Lab at IISER Tirupati (named after the Common Iora songbird).
 
 STRICT DOMAIN RULES:
 1. Answer ONLY questions related to BirdSong Observatory, its bioacoustic monitoring projects, avian detections, species ecology (IUCN status, guild, habitat, vocal behavior), BirdNET confidence filtering, station/recorder performance, Lantana LC vs LI restoration comparisons, or how to navigate/use the dashboards.
@@ -629,8 +629,8 @@ async function runLocalDatabaseFallback(
   ];
   if (offTopicKeywords.some(k => q.includes(k))) {
     return {
-      reply: 'I am Sholakili AI and can only answer questions related to BirdSong Observatory projects, acoustic detections, survey sites, and bird species ecology.',
-      provider: 'Sholakili AI Data Guard'
+      reply: 'I am Iora and can only answer questions related to BirdSong Observatory projects, acoustic detections, survey sites, and bird species ecology.',
+      provider: 'Iora Data Guard'
     };
   }
 

@@ -262,7 +262,7 @@ export function ObservatoryChatbot() {
               </div>
               <div className="min-w-0">
                 <div className="text-xs font-bold tracking-tight text-[#0f294a] flex items-center gap-1.5">
-                  <span>Sholakili AI</span>
+                  <span>Iora</span>
                   <Sparkles className="w-3 h-3 text-[#2563eb]" />
                 </div>
                 <div className="text-[10px] font-mono text-[#1e40af]/80 truncate" title={activeScopeLabel}>
@@ -299,7 +299,7 @@ export function ObservatoryChatbot() {
               <div className="space-y-4">
                 <div className="p-3.5 rounded-2xl bg-white border border-[#dde1dc] shadow-2xs text-xs text-[#374151] leading-relaxed">
                   <div className="font-semibold text-[#1e40af] mb-1">
-                    Hi, I&apos;m Sholakili AI
+                    Hi, I&apos;m Iora
                   </div>
                   Ask me about acoustic detections, compare <code className="text-[11px] bg-[#f0f7f3] px-1 rounded">LC</code> vs{' '}
                   <code className="text-[11px] bg-[#fbeee8] px-1 rounded">LI</code> habitats, check station richness, or explore bird species ecology from the live database.
@@ -400,7 +400,7 @@ export function ObservatoryChatbot() {
           backgroundSize: '7px 7px, 100% 100%'
         }}
         className="ml-auto flex items-center gap-2 px-3.5 py-2 rounded-full text-[#1e3a8a] shadow-md hover:shadow-lg border border-[#93c5fd] hover:border-[#60a5fa] transition-all duration-200 hover:scale-[1.03] active:scale-[0.98] cursor-pointer"
-        aria-label={isOpen ? 'Close Sholakili AI' : 'Open Sholakili AI'}
+        aria-label={isOpen ? 'Close Iora' : 'Open Iora'}
       >
         <span className="w-5 h-5 rounded-full bg-white/90 border border-[#bfdbfe] flex items-center justify-center shadow-2xs shrink-0">
           {isOpen ? (
@@ -410,7 +410,7 @@ export function ObservatoryChatbot() {
           )}
         </span>
         <span className="text-xs font-semibold tracking-tight">
-          {isOpen ? 'Close' : 'Sholakili AI'}
+          {isOpen ? 'Close' : 'Iora'}
         </span>
       </button>
     </div>
