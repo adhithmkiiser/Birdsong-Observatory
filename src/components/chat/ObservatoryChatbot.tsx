@@ -37,23 +37,84 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
 
 function FormattedMessage({ content }: { content: string }) {
   const lines = content.split('\n');
-  return (
-    <div className="space-y-1.5 text-[13px] leading-relaxed">
-      {lines.map((line, idx) => {
-        const trimmed = line.trim();
-        if (!trimmed) return <div key={idx} className="h-1" />;
-        if (trimmed.startsWith('- ') || trimmed.startsWith('• ') || trimmed.startsWith('* ')) {
-          return (
-            <div key={idx} className="flex items-start gap-2 pl-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#1f4d3a] mt-2 shrink-0" />
-              <span>{renderInlineFormatting(trimmed.slice(2))}</span>
-            </div>
-          );
-        }
-        return <p key={idx} className="max-w-none m-0">{renderInlineFormatting(line)}</p>;
-      })}
-    </div>
-  );
+  const blocks: React.ReactNode[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const trimmed = lines[i].trim();
+
+    // Detect markdown table block
+    if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
+      const tableLines: string[] = [];
+      while (i < lines.length && lines[i].trim().startsWith('|') && lines[i].trim().endsWith('|')) {
+        tableLines.push(lines[i].trim());
+        i++;
+      }
+      const parsedRows = tableLines
+        .filter(r => !/^\|[\s:|-]+\|$/.test(r))
+        .map(r => r.slice(1, -1).split('|').map(c => c.trim()));
+
+      if (parsedRows.length > 0) {
+        const [header, ...bodyRows] = parsedRows;
+        blocks.push(
+          <div key={`tbl-${i}`} className="overflow-x-auto rounded-xl border border-[#dde1dc] my-1.5 bg-white">
+            <table className="w-full text-[11px] border-collapse">
+              <thead>
+                <tr className="bg-[#f0f7f3] text-[#1f4d3a]">
+                  {header.map((cell, ci) => (
+                    <th key={ci} className="px-2 py-1.5 text-left font-bold border-b border-[#dde1dc]">
+                      {renderInlineFormatting(cell)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {bodyRows.map((row, ri) => (
+                  <tr key={ri} className="border-b border-[#f1f5f9] last:border-none">
+                    {row.map((cell, ci) => (
+                      <td key={ci} className="px-2 py-1 text-[#1a1f1c]">
+                        {renderInlineFormatting(cell)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+      }
+      continue;
+    }
+
+    if (!trimmed) {
+      blocks.push(<div key={i} className="h-1" />);
+    } else if (/^---+$/.test(trimmed)) {
+      blocks.push(<hr key={i} className="border-[#dde1dc] my-1.5" />);
+    } else if (/^#{1,4}\s+/.test(trimmed)) {
+      const headingText = trimmed.replace(/^#{1,4}\s+/, '');
+      blocks.push(
+        <div key={i} className="text-xs font-bold text-[#1f4d3a] pt-1">
+          {renderInlineFormatting(headingText)}
+        </div>
+      );
+    } else if (trimmed.startsWith('- ') || trimmed.startsWith('• ') || trimmed.startsWith('* ')) {
+      blocks.push(
+        <div key={i} className="flex items-start gap-2 pl-1">
+          <span className="w-1.5 h-1.5 rounded-full bg-[#1f4d3a] mt-2 shrink-0" />
+          <span>{renderInlineFormatting(trimmed.slice(2))}</span>
+        </div>
+      );
+    } else {
+      blocks.push(
+        <p key={i} className="max-w-none m-0">
+          {renderInlineFormatting(lines[i])}
+        </p>
+      );
+    }
+    i++;
+  }
+
+  return <div className="space-y-1.5 text-[13px] leading-relaxed">{blocks}</div>;
 }
 
 export function ObservatoryChatbot() {

@@ -448,10 +448,10 @@ async function runWithGemini(
 
   const modelCandidates = [
     process.env.GEMINI_MODEL,
-    'gemini-2.5-flash',
-    'gemini-2.0-flash',
-    'gemini-3.8-flash',
-    'gemini-3.5-flash-lite'
+    'gemini-3.5-flash-lite',
+    'gemini-flash-lite-latest',
+    'gemini-flash-latest',
+    'gemini-3.8-flash'
   ].filter(Boolean) as string[];
 
   for (const model of modelCandidates) {
@@ -467,7 +467,7 @@ async function runWithGemini(
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            signal: AbortSignal.timeout(30000),
+            signal: AbortSignal.timeout(15000),
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: systemPrompt }] },
               contents,
@@ -480,14 +480,15 @@ async function runWithGemini(
           }
         );
 
-        if (res.status === 404) {
+        if (res.status === 404 || res.status === 429 || res.status >= 500) {
+          const errText = await res.text().catch(() => '');
+          console.warn(`[chat/gemini:${model}] HTTP ${res.status}:`, errText.slice(0, 200));
           // Try next available Gemini Flash model variant
           break;
         }
         if (!res.ok) {
           const errText = await res.text().catch(() => '');
-          console.warn(`[chat/gemini:${model}] HTTP ${res.status}:`, errText);
-          if (res.status === 429 || res.status >= 500) return null; // trigger Groq/local fallback
+          console.warn(`[chat/gemini:${model}] HTTP ${res.status}:`, errText.slice(0, 200));
           break;
         }
 
@@ -615,12 +616,17 @@ async function runWithGroq(
 async function runLocalDatabaseFallback(
   lastQuestion: string,
   pageContext: PageContextPayload,
-  executeTool: (name: string, args: Record<string, any>) => Promise<any>
+  executeTool: (name: string, args: Record<string, any>) => Promise<any>,
+  hasConfiguredAiKey: boolean
 ): Promise<{ reply: string; provider: string }> {
   const q = lastQuestion.toLowerCase();
 
   // Check if clearly off-topic
-  const offTopicKeywords = ['recipe', 'bitcoin', 'crypto', 'politics', 'movie', 'python code', 'javascript code', 'write an essay', 'joke'];
+  const offTopicKeywords = [
+    'recipe', 'bitcoin', 'crypto', 'politics', 'movie', 'python', 'javascript',
+    'bubble sort', 'algorithm', 'write code', 'write an essay', 'joke', 'weather',
+    'stock price', 'cricket', 'football'
+  ];
   if (offTopicKeywords.some(k => q.includes(k))) {
     return {
       reply: 'I can only answer questions related to BirdSong Observatory projects, acoustic detections, survey sites, and bird species ecology.',
@@ -672,7 +678,9 @@ async function runLocalDatabaseFallback(
     reply = `**Active Observatory Projects**\n${lines.join('\n')}\n`;
   }
 
-  reply += `\n*Note: Direct database summary mode is active. Add a free \`GEMINI_API_KEY\` (Google AI Studio) or \`GROQ_API_KEY\` environment variable for full conversational AI Q&A.*`;
+  reply += hasConfiguredAiKey
+    ? `\n*Showing live database summary directly while the AI model is temporarily busy.*`
+    : `\n*Note: Direct database summary mode is active. Add a free \`GEMINI_API_KEY\` (Google AI Studio) environment variable for full conversational AI Q&A.*`;
   return { reply, provider: 'Observatory Direct DB' };
 }
 
@@ -705,15 +713,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(geminiResult);
     }
 
-    // 2. Automatic Groq Free Tier fallback
+    // 2. Automatic Groq Free Tier fallback (only if GROQ_API_KEY is configured)
     const groqResult = await runWithGroq(cleanMessages, systemPrompt, executeTool);
     if (groqResult) {
       return NextResponse.json(groqResult);
     }
 
-    // 3. Direct Database Fallback if keys are not configured yet or both free APIs hit rate limits
+    // 3. Direct Database Fallback if keys are not configured yet or API is temporarily unavailable
     const lastUserMsg = [...cleanMessages].reverse().find(m => m.role === 'user')?.content || '';
-    const fallbackResult = await runLocalDatabaseFallback(lastUserMsg, pageContext, executeTool);
+    const hasConfiguredAiKey = Boolean(process.env.GEMINI_API_KEY || process.env.GROQ_API_KEY);
+    const fallbackResult = await runLocalDatabaseFallback(lastUserMsg, pageContext, executeTool, hasConfiguredAiKey);
     return NextResponse.json(fallbackResult);
   } catch (err: any) {
     console.error('[api/chat] Error:', err);
