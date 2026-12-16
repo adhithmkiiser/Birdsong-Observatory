@@ -1350,15 +1350,47 @@ export default function PamAdminPage() {
     const targetTable = selectedUploadProjectType === 'Lantana' ? 'resto_detections' : 'pam_detections';
 
     setIsUploading(true);
-    setUploadProgress(0);
-    try {
+    setUploadProgress(1);
+    setUploadingFileName(`Preparing ${uploadFiles.length} file(s)...`);
+    // Yield one frame so the progress modal paints immediately before parsing large CSVs
+    await new Promise(resolve => setTimeout(resolve, 0));
 
-      // Parse the uploaded Raven Selection Table files (.txt) and save detections to Supabase
+    const splitDelimitedLine = (rawLine: string, delim: string): string[] => {
+      if (delim !== ',') return rawLine.split(delim);
+      const out: string[] = [];
+      let cur = '';
+      let inQuotes = false;
+      for (let c = 0; c < rawLine.length; c++) {
+        const ch = rawLine[c];
+        if (ch === '"') {
+          if (inQuotes && rawLine[c + 1] === '"') {
+            cur += '"';
+            c++;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (ch === ',' && !inQuotes) {
+          out.push(cur);
+          cur = '';
+        } else {
+          cur += ch;
+        }
+      }
+      out.push(cur);
+      return out;
+    };
+
+    try {
+      // Parse uploaded Raven Selection Tables (.txt) or BirdNET CSVs (.csv) and save detections
       let totalInserted = 0;
+      let batchMinDate = '';
+      let batchMaxDate = '';
       for (let idx = 0; idx < uploadFiles.length; idx++) {
         const file = uploadFiles[idx];
-        setUploadingFileName(`Ingesting: ${file.name}...`);
-        setUploadProgress(Math.round((idx / uploadFiles.length) * 100));
+        const fileBasePct = (idx / uploadFiles.length) * 100;
+        const fileSpanPct = 100 / uploadFiles.length;
+        setUploadingFileName(`Reading ${file.name}...`);
+        setUploadProgress(Math.max(1, Math.round(fileBasePct)));
         try {
           const text = await file.text();
           const lines = text.split(/\r?\n/);
@@ -1367,9 +1399,7 @@ export default function PamAdminPage() {
             continue;
           }
 
-          // Detect delimiter accurately:
-          // Check the first header line: if it has tabs, it's tab-separated (.txt Raven Selection Table).
-          // Otherwise if it has commas, it's comma-separated (.csv).
+          // Detect delimiter accurately: tab (.txt Raven Selection Table) or comma (.csv)
           const firstLine = lines[0];
           const hasTabs = firstLine.includes('\t');
           const delimiter = hasTabs ? '\t' : (firstLine.includes(',') ? ',' : '\t');
@@ -1381,7 +1411,7 @@ export default function PamAdminPage() {
             });
           };
 
-          const rawHeader = firstLine.split(delimiter);
+          const rawHeader = splitDelimitedLine(firstLine, delimiter);
           const header = rawHeader.map(h => h.trim().replace(/^["']|["']$/g, ''));
           const commonNameIdx = findHeader(header, 'Common Name', 'Common name', 'Species', 'Species Name', 'Bird');
           const confidenceIdx = findHeader(header, 'Confidence', 'Score', 'Probability', 'Threshold');
@@ -1391,7 +1421,6 @@ export default function PamAdminPage() {
           const fileIdx = findHeader(header, 'File', 'Begin Path', 'File Offset (s)', 'Audio Path');
 
           if (commonNameIdx === -1 || confidenceIdx === -1) {
-            // If it's a known non-detection file (e.g. analysis params/settings/metadata), silently skip it
             const lowerName = file.name.toLowerCase();
             if (lowerName.includes('param') || lowerName.includes('config') || lowerName.includes('setting') || lowerName.includes('metadata')) {
               console.warn(`Skipping non-detection file: ${file.name}`);
@@ -1402,20 +1431,27 @@ export default function PamAdminPage() {
           }
 
           const detectionsToInsert: any[] = [];
+          const baseMsCache = new Map<string, number | null>();
+          let fileMinDate = '';
+          let fileMaxDate = '';
+          const fallbackNow = new Date();
+          const fallbackIso = fallbackNow.toISOString();
+          const fallbackDateStr = fallbackIso.split('T')[0];
+          const fallbackTimeStr = fallbackIso.split('T')[1].split('.')[0];
 
           for (let i = 1; i < lines.length; i++) {
             const line = lines[i].trim();
             if (!line) continue;
 
-            const cols = line.split(delimiter);
+            const cols = splitDelimitedLine(line, delimiter);
             if (cols.length <= Math.max(commonNameIdx, confidenceIdx)) continue;
 
-            const commonName = cols[commonNameIdx]?.trim();
+            const commonName = cols[commonNameIdx]?.trim().replace(/^["']|["']$/g, '');
             const confidenceVal = parseFloat(cols[confidenceIdx]);
             if (!commonName || isNaN(confidenceVal)) continue;
 
             const scientificName = (sciNameIdx !== -1 && cols[sciNameIdx]?.trim())
-              ? cols[sciNameIdx].trim()
+              ? cols[sciNameIdx].trim().replace(/^["']|["']$/g, '')
               : commonName;
             const startSeconds = (startIdx !== -1 && cols[startIdx]?.trim())
               ? parseFloat(cols[startIdx])
@@ -1424,98 +1460,118 @@ export default function PamAdminPage() {
               ? parseFloat(cols[endIdx])
               : (startSeconds + 3.0);
             const fileValue = (fileIdx !== -1 && cols[fileIdx]?.trim())
-              ? cols[fileIdx].trim()
+              ? cols[fileIdx].trim().replace(/^["']|["']$/g, '')
               : '';
 
-            // Derive audio filename from 'File' column or fallback to upload filename
             const sourceFilename = fileValue.split(/[\\/]/).pop() || file.name;
 
-            // Match YYYYMMDD_HHMMSS patterns in filename and add per-row start offset
-            let localDateStr = '';
-            let localTimeStr = '';
-            let utcIsoTimestamp = '';
-            const dateMatch = sourceFilename.match(/(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})/);
-            if (dateMatch) {
-              const [_, y, m, d, hh, mm, ss] = dateMatch;
-              // Field recordings in India are in Indian Standard Time (IST, UTC+05:30).
-              const baseMs = new Date(`${y}-${m}-${d}T${hh}:${mm}:${ss}+05:30`).getTime();
+            let baseMs = baseMsCache.get(sourceFilename);
+            if (baseMs === undefined) {
+              const dateMatch = sourceFilename.match(/(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})/);
+              if (dateMatch) {
+                const [, y, m, d, hh, mm, ss] = dateMatch;
+                const parsed = new Date(`${y}-${m}-${d}T${hh}:${mm}:${ss}+05:30`).getTime();
+                baseMs = isNaN(parsed) ? null : parsed;
+              } else {
+                baseMs = null;
+              }
+              baseMsCache.set(sourceFilename, baseMs);
+            }
+
+            let localDateStr = fallbackDateStr;
+            let localTimeStr = fallbackTimeStr;
+            let utcIsoTimestamp = fallbackIso;
+            if (baseMs !== null) {
               const rowUtc = new Date(baseMs + startSeconds * 1000);
               utcIsoTimestamp = rowUtc.toISOString();
-
-              // Calculate exact local time in IST for display and date/time columns
               const istDate = new Date(rowUtc.getTime() + 5.5 * 3600 * 1000);
-              localDateStr = istDate.toISOString().split('T')[0];
-              localTimeStr = istDate.toISOString().split('T')[1].split('.')[0];
-            } else {
-              const now = new Date();
-              localDateStr = now.toISOString().split('T')[0];
-              localTimeStr = now.toISOString().split('T')[1].split('.')[0];
-              utcIsoTimestamp = now.toISOString();
+              const istIso = istDate.toISOString();
+              localDateStr = istIso.split('T')[0];
+              localTimeStr = istIso.split('T')[1].split('.')[0];
             }
 
-            if (selectedUploadProjectType === 'Lantana') {
-              detectionsToInsert.push({
-                project_id: selectedUploadProjId,
-                project_name: effectiveProjectName,
-                unique_site_id: effectiveSiteName,
-                site_name: effectiveSiteName,
-                recorder_id: effectiveRecorderId,
-                recorder_name: effectiveRecorderId,
-                date: localDateStr,
-                time: localTimeStr,
-                timestamp: utcIsoTimestamp,
-                start_time: startSeconds,
-                end_time: endSeconds,
-                common_name: commonName,
-                scientific_name: scientificName,
-                threshold: confidenceVal,
-                confidence: confidenceVal,
-                file_name: sourceFilename
-              });
-            } else {
-              detectionsToInsert.push({
-                project_id: selectedUploadProjId,
-                project_name: effectiveProjectName,
-                unique_site_id: effectiveSiteName,
-                site_name: effectiveSiteName,
-                recorder_id: effectiveRecorderId,
-                recorder_name: effectiveRecorderId,
-                date: localDateStr,
-                time: localTimeStr,
-                timestamp: utcIsoTimestamp,
-                start_time: startSeconds,
-                end_time: endSeconds,
-                common_name: commonName,
-                scientific_name: scientificName,
-                threshold: confidenceVal,
-                confidence: confidenceVal,
-                file_name: sourceFilename
-              });
-            }
+            if (!fileMinDate || localDateStr < fileMinDate) fileMinDate = localDateStr;
+            if (!fileMaxDate || localDateStr > fileMaxDate) fileMaxDate = localDateStr;
+            if (!batchMinDate || localDateStr < batchMinDate) batchMinDate = localDateStr;
+            if (!batchMaxDate || localDateStr > batchMaxDate) batchMaxDate = localDateStr;
+
+            detectionsToInsert.push({
+              project_id: selectedUploadProjId,
+              project_name: effectiveProjectName,
+              unique_site_id: effectiveSiteName,
+              site_name: effectiveSiteName,
+              recorder_id: effectiveRecorderId,
+              recorder_name: effectiveRecorderId,
+              date: localDateStr,
+              time: localTimeStr,
+              timestamp: utcIsoTimestamp,
+              start_time: startSeconds,
+              end_time: endSeconds,
+              common_name: commonName,
+              scientific_name: scientificName,
+              threshold: confidenceVal,
+              confidence: confidenceVal,
+              file_name: sourceFilename
+            });
           }
 
           if (detectionsToInsert.length > 0) {
-            // Bulk insert in chunks of 500 rows to prevent payload limits
-            const chunkSize = 500;
-            for (let offset = 0; offset < detectionsToInsert.length; offset += chunkSize) {
+            // Send larger batches (1500 rows) and defer hourly rollup refresh until the final chunk
+            const chunkSize = 1500;
+            const totalRows = detectionsToInsert.length;
+            let fileAborted = false;
+
+            for (let offset = 0; offset < totalRows; offset += chunkSize) {
               const chunk = detectionsToInsert.slice(offset, offset + chunkSize);
+              const doneAfterChunk = Math.min(offset + chunk.length, totalRows);
+
+              setUploadingFileName(
+                `Ingesting ${file.name} (${offset.toLocaleString()} / ${totalRows.toLocaleString()} rows)...`
+              );
+
               try {
                 await apiFetch('/api/db/detections', {
                   method: 'POST',
                   body: JSON.stringify({
                     project_id: selectedUploadProjId,
                     table: targetTable,
-                    records: chunk
+                    records: chunk,
+                    skip_rollup: true
                   })
                 }, currentUser);
                 totalInserted += chunk.length;
+
+                const chunkRatio = doneAfterChunk / totalRows;
+                setUploadProgress(Math.min(96, Math.max(1, Math.round(fileBasePct + chunkRatio * fileSpanPct * 0.95))));
               } catch (err: any) {
-                alert(`Error inserting detections for ${file.name}: ` + err.message);
+                alert(`Error inserting detections for ${file.name} (after ${totalInserted.toLocaleString()} rows): ` + err.message);
+                fileAborted = true;
+                break;
               }
             }
+            if (fileAborted) break;
           }
         } catch (err: any) {
           alert(`Error reading file ${file.name}: ` + err.message);
+        }
+      }
+
+      if (totalInserted > 0) {
+        setUploadingFileName('Syncing hourly analytics & dashboard rollups...');
+        setUploadProgress(98);
+        try {
+          await apiFetch('/api/db/detections', {
+            method: 'POST',
+            body: JSON.stringify({
+              action: 'refresh_rollup',
+              project_id: selectedUploadProjId,
+              rollup_from: batchMinDate || undefined,
+              rollup_to: batchMaxDate || undefined
+            })
+          }, currentUser);
+          setUploadProgress(100);
+        } catch (rollupErr: any) {
+          console.warn('Final rollup sync warning:', rollupErr);
         }
       }
 
@@ -2752,8 +2808,8 @@ export default function PamAdminPage() {
         <div className="p-8 bg-white border border-slate-200 shadow-sm space-y-6 relative overflow-hidden">
           {/* Simple Loading Progress Indicator Overlay */}
           {isUploading && (
-            <div className="absolute inset-0 z-20 bg-white/90 backdrop-blur-sm flex flex-col items-center justify-center p-6 animate-in fade-in duration-200">
-              <div className="bg-white border border-slate-200 p-8 shadow-sm max-w-sm w-full flex flex-col items-center text-center space-y-4">
+            <div className="absolute inset-0 z-20 bg-white/90 backdrop-blur-sm rounded-2xl flex flex-col items-center justify-center p-6 animate-in fade-in duration-200">
+              <div className="bg-white border border-slate-200 rounded-2xl p-8 shadow-lg max-w-sm w-full flex flex-col items-center text-center space-y-4">
                 <Loader2 className="w-8 h-8 text-emerald-600 animate-spin" />
 
                 <div className="space-y-1 w-full">
@@ -2761,7 +2817,7 @@ export default function PamAdminPage() {
                     Ingesting Detections...
                   </h3>
                   {uploadingFileName && (
-                    <p className="text-[11px] text-slate-500 font-mono truncate px-2 py-1 bg-slate-50 border border-slate-200">
+                    <p className="text-[11px] text-slate-500 font-mono truncate px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200">
                       {uploadingFileName}
                     </p>
                   )}
@@ -2769,9 +2825,9 @@ export default function PamAdminPage() {
 
                 {/* Progress Bar Container */}
                 <div className="w-full space-y-1.5">
-                  <div className="w-full bg-slate-100 h-2 overflow-hidden border border-slate-200">
+                  <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden border border-slate-200">
                     <div 
-                      className="bg-emerald-600 h-full transition-all duration-300 ease-out"
+                      className="bg-emerald-600 h-full rounded-full transition-all duration-300 ease-out"
                       style={{ width: `${uploadProgress}%` }}
                     />
                   </div>

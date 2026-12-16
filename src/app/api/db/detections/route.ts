@@ -9,14 +9,23 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { table, records, project_id, projectId } = body;
+    const {
+      action,
+      table,
+      records,
+      project_id,
+      projectId,
+      skip_rollup = false,
+      rollup_from,
+      rollup_to
+    } = body;
 
-    if (!Array.isArray(records) || records.length === 0) {
+    if (action !== 'refresh_rollup' && (!Array.isArray(records) || records.length === 0)) {
       return NextResponse.json({ error: 'Records must be a non-empty array' }, { status: 400 });
     }
 
     // Determine target project ID
-    const sample = records[0] || {};
+    const sample = Array.isArray(records) && records.length > 0 ? records[0] : {};
     let targetProj =
       project_id ||
       projectId ||
@@ -39,6 +48,23 @@ export async function POST(req: NextRequest) {
     // Verify permissions for non-admin
     if (user.role !== 'Admin' && !canUserManageProject(user, targetProj)) {
       return NextResponse.json({ error: 'Unauthorized to insert detections into this project' }, { status: 403 });
+    }
+
+    if (action === 'refresh_rollup') {
+      const { data: allProjSites } = await supabaseAdmin
+        .from('sites')
+        .select('id')
+        .eq('project_id', targetProj);
+      const sitePks = (allProjSites || []).map((s: any) => Number(s.id)).filter((n: number) => !isNaN(n));
+      if (sitePks.length > 0) {
+        await supabaseAdmin.rpc('refresh_rollup', {
+          p_project: targetProj,
+          p_from: rollup_from || '2024-01-01',
+          p_to: rollup_to || '2030-12-31',
+          p_sites: sitePks
+        });
+      }
+      return NextResponse.json({ success: true, rollup_synced: sitePks.length > 0 });
     }
 
     // Fetch sites for this project to accurately map (site_name + recorder_id) to the exact unique_site_id
@@ -122,22 +148,35 @@ export async function POST(req: NextRequest) {
       throw error;
     }
 
-    // Automatically trigger rollup recalculation so all dashboard charts immediately show uploaded data
-    const affectedSitePks = Array.from(affectedSitePkSet);
+    // Automatically trigger rollup recalculation unless caller defers it to the final batch chunk
     const sortedDates = Array.from(datesSet).sort();
-    const minDate = sortedDates[0] || '2024-01-01';
-    const maxDate = sortedDates[sortedDates.length - 1] || '2030-12-31';
+    const minDate = rollup_from || sortedDates[0] || '2024-01-01';
+    const maxDate = rollup_to || sortedDates[sortedDates.length - 1] || '2030-12-31';
 
-    if (affectedSitePks.length > 0) {
-      try {
-        await supabaseAdmin.rpc('refresh_rollup', {
-          p_project: targetProj,
-          p_from: minDate,
-          p_to: maxDate,
-          p_sites: affectedSitePks
-        });
-      } catch (rollupErr) {
-        console.warn('[detections/POST] Non-blocking rollup sync error:', rollupErr);
+    let affectedSitePks = Array.from(affectedSitePkSet);
+    let rollupSynced = false;
+
+    if (!skip_rollup) {
+      if (affectedSitePks.length === 0 || (data?.sites_created ?? 0) > 0) {
+        const { data: refreshedSites } = await supabaseAdmin
+          .from('sites')
+          .select('id')
+          .eq('project_id', targetProj);
+        affectedSitePks = (refreshedSites || []).map((s: any) => Number(s.id)).filter((n: number) => !isNaN(n));
+      }
+
+      if (affectedSitePks.length > 0) {
+        try {
+          await supabaseAdmin.rpc('refresh_rollup', {
+            p_project: targetProj,
+            p_from: minDate,
+            p_to: maxDate,
+            p_sites: affectedSitePks
+          });
+          rollupSynced = true;
+        } catch (rollupErr) {
+          console.warn('[detections/POST] Non-blocking rollup sync error:', rollupErr);
+        }
       }
     }
 
@@ -147,7 +186,7 @@ export async function POST(req: NextRequest) {
       received: data?.received ?? records.length,
       sites_created: data?.sites_created ?? 0,
       species_created: data?.species_created ?? 0,
-      rollup_synced: affectedSitePks.length > 0,
+      rollup_synced: rollupSynced,
       details: data
     });
   } catch (error: any) {
