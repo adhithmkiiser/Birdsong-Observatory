@@ -53,6 +53,7 @@ interface ProjectItem {
 
 interface SiteItem {
   id: string;
+  uniqueSiteId?: string;
   projectId: string;
   name: string;
   elevation: string;
@@ -82,6 +83,7 @@ const mapDbSiteToItem = (s: any): SiteItem => {
   const derivedRecorderId = idParts.length >= 3 ? idParts.slice(2).join('_') : (s.recorder_id || '');
   return {
     id: String(s.id),
+    uniqueSiteId: s.unique_site_id ? String(s.unique_site_id) : undefined,
     projectId: s.project_id,
     name: s.name,
     elevation: s.elevation || '',
@@ -156,6 +158,65 @@ export default function PamAdminPage() {
   const [sitesList, setSitesList] = useState<SiteItem[]>([]);
   const [lantanaSitesList, setlantanaSitesList] = useState<any[]>([]);
   const [allSpeciesList, setAllSpeciesList] = useState<any[]>([]);
+
+  const permittedProjectIds = useMemo(() => {
+    if (currentRole === 'Admin') return new Set(projectsList.map(p => p.id));
+    const assignedProjSet = new Set((currentUser?.assignedProjects || []).map((x: string) => String(x).toLowerCase().trim()).filter(Boolean));
+    const assignedSiteSet = new Set((currentUser?.assignedSites || []).map((x: string) => String(x).toLowerCase().trim()).filter(Boolean));
+
+    if (currentRole === 'Project Manager') {
+      return new Set(
+        projectsList
+          .filter(p => assignedProjSet.has(String(p.id).toLowerCase()) || assignedProjSet.has(String(p.title).toLowerCase()))
+          .map(p => p.id)
+      );
+    }
+    if (currentRole === 'Site Manager') {
+      const set = new Set<string>();
+      projectsList.forEach(p => {
+        if (assignedProjSet.has(String(p.id).toLowerCase()) || assignedProjSet.has(String(p.title).toLowerCase())) {
+          set.add(p.id);
+        }
+      });
+      sitesList.forEach(s => {
+        const cands = [s.id, s.uniqueSiteId, s.name].map(v => String(v || '').toLowerCase().trim()).filter(Boolean);
+        if (cands.some(c => assignedSiteSet.has(c))) set.add(s.projectId);
+      });
+      lantanaSitesList.forEach(s => {
+        const cands = [s.id, s.site_name].map(v => String(v || '').toLowerCase().trim()).filter(Boolean);
+        if (cands.some(c => assignedSiteSet.has(c))) set.add(s.project_id || String(s.id).split('_')[0]);
+      });
+      return set;
+    }
+    return new Set<string>();
+  }, [currentRole, currentUser, projectsList, sitesList, lantanaSitesList]);
+
+  const permittedSiteIds = useMemo(() => {
+    if (currentRole === 'Admin') return new Set(sitesList.map(s => s.id).concat(lantanaSitesList.map(s => s.id)));
+    if (currentRole === 'Project Manager') {
+      const set = new Set<string>();
+      sitesList.forEach(s => { if (permittedProjectIds.has(s.projectId)) set.add(s.id); });
+      lantanaSitesList.forEach(s => {
+        const projId = s.project_id || String(s.id).split('_')[0];
+        if (permittedProjectIds.has(projId)) set.add(s.id);
+      });
+      return set;
+    }
+    if (currentRole === 'Site Manager') {
+      const assigned = new Set((currentUser?.assignedSites || []).map((x: string) => x.toLowerCase().trim()));
+      const set = new Set<string>();
+      sitesList.forEach(s => {
+        const cands = [s.id, s.uniqueSiteId, s.name].map(v => String(v || '').toLowerCase().trim()).filter(Boolean);
+        if (cands.some(c => assigned.has(c))) set.add(String(s.id));
+      });
+      lantanaSitesList.forEach(s => {
+        const cands = [s.id, s.site_name].map(v => String(v || '').toLowerCase().trim()).filter(Boolean);
+        if (cands.some(c => assigned.has(c))) set.add(String(s.id));
+      });
+      return set;
+    }
+    return new Set<string>();
+  }, [currentRole, currentUser, sitesList, lantanaSitesList, permittedProjectIds]);
   
   // Hierarchical filtering states
   const [selectedProjectType, setSelectedProjectType] = useState<'Lantana' | 'Common'>('Lantana');
@@ -228,18 +289,17 @@ export default function PamAdminPage() {
   const [isSavingShapefile, setIsSavingShapefile] = useState(false);
 
   const scopedProjects = useMemo(() => {
-    if (detectionsTabScope === 'Lantana') {
-      return projectsList.filter(p => p.type === 'Lantana');
-    } else {
-      return projectsList.filter(p => p.type === 'PAM');
-    }
-  }, [projectsList, detectionsTabScope]);
+    const base = detectionsTabScope === 'Lantana'
+      ? projectsList.filter(p => p.type === 'Lantana')
+      : projectsList.filter(p => p.type === 'PAM');
+    return base.filter(p => permittedProjectIds.has(p.id));
+  }, [projectsList, detectionsTabScope, permittedProjectIds]);
 
   const scopedSites = useMemo(() => {
     if (pamSelectedProject === 'Select Project') return [];
     
     if (detectionsTabScope === 'Lantana') {
-      const filtered = lantanaSitesList.filter(s => s.project_id === pamSelectedProject);
+      const filtered = lantanaSitesList.filter(s => s.project_id === pamSelectedProject && permittedSiteIds.has(s.id));
       const uniqueSites = [];
       const seenNames = new Set();
       for (const s of filtered) {
@@ -256,7 +316,7 @@ export default function PamAdminPage() {
     } else {
       // Deduplicate common PAM sites by name so multi-recorder sites (e.g. 27TH_MILE with REC_01..08)
       // appear as a single clean site entry in the dropdown
-      const filtered = sitesList.filter(s => s.projectId === pamSelectedProject);
+      const filtered = sitesList.filter(s => s.projectId === pamSelectedProject && permittedSiteIds.has(s.id));
       const uniqueSites = [];
       const seenNames = new Set();
       for (const s of filtered) {
@@ -271,7 +331,7 @@ export default function PamAdminPage() {
       }
       return uniqueSites;
     }
-  }, [sitesList, lantanaSitesList, detectionsTabScope, pamSelectedProject]);
+  }, [sitesList, lantanaSitesList, detectionsTabScope, pamSelectedProject, permittedSiteIds]);
 
   const filteredPamDetections = useMemo(() => {
     let result = [...pamDetectionsList];
@@ -389,7 +449,10 @@ export default function PamAdminPage() {
           }
         } else {
           const matchingSiteIds = sitesList
-            .filter(s => s.name === siteName || (s as any).site_id === siteName || s.id === siteName)
+            .filter(s =>
+              (pamSelectedProject === 'Select Project' || s.projectId === pamSelectedProject) &&
+              (s.name === siteName || (s as any).site_id === siteName || s.id === siteName)
+            )
             .map(s => Number(s.id))
             .filter(n => !isNaN(n));
           if (matchingSiteIds.length > 0) {
@@ -709,67 +772,75 @@ export default function PamAdminPage() {
           setAllSpeciesList(allSpeciesData);
         }
 
+        const assignedProjSet = new Set(
+          (currentUser?.assignedProjects || []).map((x: string) => String(x).toLowerCase().trim()).filter(Boolean)
+        );
+        const assignedSiteSet = new Set(
+          (currentUser?.assignedSites || []).map((x: string) => String(x).toLowerCase().trim()).filter(Boolean)
+        );
+
+        const matchesAssignedSite = (s: any) => {
+          const candidates = [s.id, s.unique_site_id, s.site_id, s.name, s.site_name]
+            .map(v => String(v || '').toLowerCase().trim())
+            .filter(Boolean);
+          return candidates.some(c => assignedSiteSet.has(c));
+        };
+
+        const siteProjIds = new Set<string>();
+        if (currentRole === 'Site Manager') {
+          (sitesData || []).forEach((s: any) => { if (matchesAssignedSite(s) && s.project_id) siteProjIds.add(String(s.project_id).toLowerCase().trim()); });
+          (lantanaSites || []).forEach((s: any) => { if (matchesAssignedSite(s) && s.project_id) siteProjIds.add(String(s.project_id).toLowerCase().trim()); });
+        }
+
+        const matchesAssignedProject = (p: any) => {
+          const pid = String(p.id || '').toLowerCase().trim();
+          const pname = String(p.name || p.title || '').toLowerCase().trim();
+          return assignedProjSet.has(pid) || assignedProjSet.has(pname);
+        };
+
         if (projs) {
           let allowedProjs = projs;
           if (currentRole === 'Project Manager') {
-            const assigned = currentUser?.assignedProjects || [];
-            allowedProjs = allowedProjs.filter((p: any) => assigned.includes(p.id));
+            allowedProjs = allowedProjs.filter(matchesAssignedProject);
           } else if (currentRole === 'Site Manager') {
-             // For Site Managers, we might want to restrict their project dropdown to the ones containing their sites
-             const assignedProjects = currentUser?.assignedProjects || [];
-             if (assignedProjects.length > 0) {
-                 allowedProjs = allowedProjs.filter((p: any) => assignedProjects.includes(p.id));
-             } else {
-                 const siteIds = currentUser?.assignedSites || [];
-                 const allowedProjIds = new Set(
-                     (sitesData || []).filter((s: any) => siteIds.includes(s.id)).map((s: any) => s.project_id)
-                 );
-                 const allowedLantanaProjIds = new Set(
-                     (lantanaSites || []).filter((s: any) => siteIds.includes(s.id)).map((s: any) => s.project_id)
-                 );
-                 allowedProjs = allowedProjs.filter((p: any) => allowedProjIds.has(p.id) || allowedLantanaProjIds.has(p.id));
-             }
+            allowedProjs = allowedProjs.filter((p: any) => {
+              if (assignedProjSet.size > 0 && matchesAssignedProject(p)) return true;
+              return siteProjIds.has(String(p.id || '').toLowerCase().trim());
+            });
           }
           setProjectsList(allowedProjs.map(mapDbProjectToItem));
         }
+
+        const allowedProjIdSet = new Set(
+          (projs || [])
+            .filter((p: any) => {
+              if (currentRole === 'Admin') return true;
+              if (currentRole === 'Project Manager') return matchesAssignedProject(p);
+              if (currentRole === 'Site Manager') return (assignedProjSet.size > 0 && matchesAssignedProject(p)) || siteProjIds.has(String(p.id || '').toLowerCase().trim());
+              return false;
+            })
+            .map((p: any) => String(p.id || '').toLowerCase().trim())
+        );
+
         if (sitesData) {
           let allowedSites = sitesData;
           if (currentRole === 'Project Manager') {
-              const assigned = currentUser?.assignedProjects || [];
-              allowedSites = allowedSites.filter((s: any) => assigned.includes(s.project_id));
+            allowedSites = allowedSites.filter((s: any) => allowedProjIdSet.has(String(s.project_id || '').toLowerCase().trim()));
           } else if (currentRole === 'Site Manager') {
-              const assigned = currentUser?.assignedSites || [];
-              allowedSites = allowedSites.filter((s: any) => assigned.includes(s.id));
+            allowedSites = allowedSites.filter(matchesAssignedSite);
           }
           setSitesList(allowedSites.map(mapDbSiteToItem));
         }
         if (lantanaSites) {
           let allowedLantanaSites = lantanaSites;
           if (currentRole === 'Project Manager') {
-              const assigned = currentUser?.assignedProjects || [];
-              allowedLantanaSites = allowedLantanaSites.filter((s: any) => assigned.includes(s.project_id));
+            allowedLantanaSites = allowedLantanaSites.filter((s: any) => allowedProjIdSet.has(String(s.project_id || '').toLowerCase().trim()));
           } else if (currentRole === 'Site Manager') {
-              const assigned = currentUser?.assignedSites || [];
-              allowedLantanaSites = allowedLantanaSites.filter((s: any) => assigned.includes(s.id));
+            allowedLantanaSites = allowedLantanaSites.filter(matchesAssignedSite);
           }
           setlantanaSitesList(allowedLantanaSites);
         }
         if (speciesEco) setSpeciesEcologyList(speciesEco);
-
-        // Default to the first Lantana Project, since the admin page opens on the Lantana scope
-        if (projs && projs.length > 0) {
-          // Note: we use the filtered projectsList state via allowedProjs
-          // but we haven't defined it as a state variable here, so we'll just check allowedProjs if it was defined.
-        }
-        
-        // Let's ensure the default selectedProjectId falls back correctly
-        setProjectsList(prevProjs => {
-            if (prevProjs.length > 0 && !selectedProjectId) {
-                const lantanaProject = prevProjs.find(p => p.type === 'Lantana') || prevProjs[0];
-                setSelectedProjectId(lantanaProject.id);
-            }
-            return prevProjs;
-        });
 
         // Find detected taxa not yet curated in lantana_species_ecology
         if (allSpeciesData && speciesEco) {
@@ -838,6 +909,12 @@ export default function PamAdminPage() {
 
   const filteredShapefiles = useMemo(() => {
     return shapefilesList.filter(item => {
+      if (currentRole !== 'Admin') {
+        const proj = getShapefileProject(item);
+        if (!proj || !permittedProjectIds.has(proj.id)) {
+          return false;
+        }
+      }
       // 1. Filter by Scope
       if (shapefileFilterScope !== 'ALL' && item.targetType !== shapefileFilterScope) {
         return false;
@@ -1025,25 +1102,77 @@ export default function PamAdminPage() {
   const [newSiteShapefile, setNewSiteShapefile] = useState<ParsedShapefileResult | null>(null);
   const [editSiteShapefile, setEditSiteShapefile] = useState<ParsedShapefileResult | null>(null);
 
-  // Synchronize project selection when project type changes
+  // Synchronize Tab 2 (Projects & Sites) project selection independently
   useEffect(() => {
-    if (projectsList.length > 0) {
-      // Filter projects based on selected type
-      const filteredProjects = selectedProjectType === 'Lantana'
-        ? projectsList.filter(p => p.type === 'Lantana')
-        : projectsList.filter(p => p.type === 'PAM');
-      
-      if (filteredProjects.length > 0) {
-        const newProjectId = filteredProjects[0].id;
-        setSelectedProjectId(newProjectId);
-        setNewSiteProjId(newProjectId);
-        setSelectedUploadProjId(newProjectId);
+    if (projectsList.length === 0) return;
+
+    const currentTypeTarget = selectedProjectType === 'Lantana' ? 'Lantana' : 'PAM';
+    const otherTypeTarget = selectedProjectType === 'Lantana' ? 'PAM' : 'Lantana';
+    const matchingCurrent = projectsList.filter(p => p.type === currentTypeTarget && permittedProjectIds.has(p.id));
+
+    if (matchingCurrent.length === 0) {
+      const matchingOther = projectsList.filter(p => p.type === otherTypeTarget && permittedProjectIds.has(p.id));
+      if (matchingOther.length > 0) {
+        setSelectedProjectType(selectedProjectType === 'Lantana' ? 'Common' : 'Lantana');
+        return;
+      }
+      setSelectedProjectId('');
+      setNewSiteProjId('');
+      return;
+    }
+
+    const stillValid = matchingCurrent.some(p => p.id === selectedProjectId);
+    if (!stillValid) {
+      const nextId = matchingCurrent[0].id;
+      setSelectedProjectId(nextId);
+      setNewSiteProjId(nextId);
+    }
+  }, [selectedProjectType, projectsList, permittedProjectIds]);
+
+  // Synchronize Tab 1 (Batch Upload) dataset type & target project independently
+  useEffect(() => {
+    if (projectsList.length === 0) return;
+
+    const currentTypeTarget = selectedUploadProjectType === 'Lantana' ? 'Lantana' : 'PAM';
+    const otherTypeTarget = selectedUploadProjectType === 'Lantana' ? 'PAM' : 'Lantana';
+    const uploadProjects = projectsList.filter(p => p.type === currentTypeTarget && permittedProjectIds.has(p.id));
+
+    if (uploadProjects.length === 0) {
+      const otherProjects = projectsList.filter(p => p.type === otherTypeTarget && permittedProjectIds.has(p.id));
+      if (otherProjects.length > 0) {
+        setSelectedUploadProjectType(selectedUploadProjectType === 'Lantana' ? 'Common' : 'Lantana');
+        return;
+      }
+      setSelectedUploadProjId('');
+      return;
+    }
+
+    const stillValid = uploadProjects.some(p => p.id === selectedUploadProjId);
+    if (!stillValid) {
+      setSelectedUploadProjId(uploadProjects[0].id);
+    }
+  }, [selectedUploadProjectType, projectsList, permittedProjectIds]);
+
+  // Synchronize Tab 4 (Detections Management) scope when manager only has one project type
+  useEffect(() => {
+    if (projectsList.length === 0) return;
+    const currentTypeTarget = detectionsTabScope === 'Lantana' ? 'Lantana' : 'PAM';
+    const otherTypeTarget = detectionsTabScope === 'Lantana' ? 'PAM' : 'Lantana';
+    const hasCurrent = projectsList.some(p => p.type === currentTypeTarget && permittedProjectIds.has(p.id));
+    if (!hasCurrent) {
+      const hasOther = projectsList.some(p => p.type === otherTypeTarget && permittedProjectIds.has(p.id));
+      if (hasOther) {
+        setDetectionsTabScope(detectionsTabScope === 'Lantana' ? 'Common' : 'Lantana');
       }
     }
-  }, [selectedProjectType, projectsList]);
+  }, [detectionsTabScope, projectsList, permittedProjectIds]);
 
   // Synchronize selectedUploadSiteId to first site belonging to selected upload project
   useEffect(() => {
+    if (!selectedUploadProjId) {
+      setSelectedUploadSiteId('');
+      return;
+    }
     const uploadSites = getUploadSites();
     if (uploadSites.length > 0) {
       const stillValid = uploadSites.some(s => s.id === selectedUploadSiteId || s.name === selectedUploadSiteId);
@@ -1053,7 +1182,7 @@ export default function PamAdminPage() {
     } else {
       setSelectedUploadSiteId('');
     }
-  }, [selectedUploadProjId, selectedUploadProjectType, sitesList, lantanaSitesList]);
+  }, [selectedUploadProjId, selectedUploadProjectType, sitesList, lantanaSitesList, permittedSiteIds]);
 
   // Synchronize selectedUploadRecorderId when site, project, or type changes
   useEffect(() => {
@@ -1065,9 +1194,9 @@ export default function PamAdminPage() {
         setSelectedUploadRecorderId(recorders[0]);
       }
     } else {
-      setSelectedUploadRecorderId('Rec_01');
+      setSelectedUploadRecorderId('');
     }
-  }, [selectedUploadSiteId, selectedUploadProjId, selectedUploadProjectType, sitesList, lantanaSitesList]);
+  }, [selectedUploadSiteId, selectedUploadProjId, selectedUploadProjectType, sitesList, lantanaSitesList, permittedSiteIds]);
 
   useEffect(() => {
     loadNotifications();
@@ -1222,6 +1351,7 @@ export default function PamAdminPage() {
       // 1. All matching entries in sitesList for this project and site name
       const matching = sitesList.filter(s => 
         s.projectId === selectedUploadProjId && 
+        permittedSiteIds.has(s.id) &&
         (s.name || '').toLowerCase() === normSiteName
       );
       matching.forEach(s => {
@@ -1235,7 +1365,7 @@ export default function PamAdminPage() {
 
       // 3. Fallback default if none registered
       if (allRecorders.size === 0) {
-        allRecorders.add('Rec_01');
+        allRecorders.add('REC_01');
       }
     }
 
@@ -1253,40 +1383,6 @@ export default function PamAdminPage() {
     setSuccessMsg(msg);
     setTimeout(() => setSuccessMsg(''), 4500);
   };
-
-  const permittedProjectIds = useMemo(() => {
-    if (currentRole === 'Admin') return new Set(projectsList.map(p => p.id));
-    if (currentRole === 'Project Manager') return new Set(currentUser?.assignedProjects || []);
-    if (currentRole === 'Site Manager') {
-      const set = new Set<string>();
-      sitesList.forEach(s => { if (currentUser?.assignedSites?.includes(s.id)) set.add(s.projectId); });
-      lantanaSitesList.forEach(s => { if (currentUser?.assignedSites?.includes(s.id)) set.add(s.project_id || String(s.id).split('_')[0]); });
-      return set;
-    }
-    return new Set<string>();
-  }, [currentRole, currentUser, projectsList, sitesList, lantanaSitesList]);
-
-  const permittedSiteIds = useMemo(() => {
-    if (currentRole === 'Admin') return new Set(sitesList.map(s => s.id).concat(lantanaSitesList.map(s => s.id)));
-    if (currentRole === 'Project Manager') {
-      const set = new Set<string>();
-      sitesList.forEach(s => { if (currentUser?.assignedProjects?.includes(s.projectId)) set.add(s.id); });
-      lantanaSitesList.forEach(s => { if (currentUser?.assignedProjects?.includes(s.project_id || String(s.id).split('_')[0])) set.add(s.id); });
-      return set;
-    }
-    if (currentRole === 'Site Manager') {
-      const assigned = new Set((currentUser?.assignedSites || []).map((x: string) => x.toLowerCase().trim()));
-      const set = new Set<string>();
-      sitesList.forEach(s => {
-        if (assigned.has(String(s.id || '').toLowerCase()) || assigned.has(String(s.name || '').toLowerCase())) set.add(String(s.id));
-      });
-      lantanaSitesList.forEach(s => {
-        if (assigned.has(String(s.id || '').toLowerCase()) || assigned.has(String(s.site_name || '').toLowerCase())) set.add(String(s.id));
-      });
-      return set;
-    }
-    return new Set<string>();
-  }, [currentRole, currentUser, sitesList, lantanaSitesList]);
 
   // Helper: Normalize Site Code (e.g. LNT-LC03 -> lc_03)
   const normalizeSiteCode = (name: string): string => {
@@ -1340,11 +1436,19 @@ export default function PamAdminPage() {
     if (uploadFiles.length === 0) return;
 
     // Resolve selected site and project from the upload cascade
+    if (!selectedUploadProjId || !permittedProjectIds.has(selectedUploadProjId)) {
+      alert('Please select a valid assigned Target Project before uploading.');
+      return;
+    }
     const uploadSite = getUploadSites().find(s => s.id === selectedUploadSiteId || s.name === selectedUploadSiteId);
-    const effectiveSiteName = uploadSite?.name || csvNewSiteName || selectedUploadSiteId || 'unknown';
+    if (!uploadSite && !csvNewSiteName.trim()) {
+      alert('Please register or select a valid Target Site Node for this project.');
+      return;
+    }
+    const effectiveSiteName = uploadSite?.name || csvNewSiteName || selectedUploadSiteId;
     const effectiveRecorderId = isCustomUploadRecorder && customUploadRecorderId.trim()
       ? customUploadRecorderId.trim().toUpperCase()
-      : (selectedUploadRecorderId || uploadSite?.recorderId || 'Rec_01');
+      : (selectedUploadRecorderId || uploadSite?.recorderId || 'REC_01');
     const uploadProj = projectsList.find(p => p.id === selectedUploadProjId);
     const effectiveProjectName = uploadProj?.title || (uploadProj as any)?.name || selectedUploadProjId || 'unknown';
     const targetTable = selectedUploadProjectType === 'Lantana' ? 'resto_detections' : 'pam_detections';
@@ -1797,8 +1901,9 @@ export default function PamAdminPage() {
       longitude: siteLongitude
     };
 
+    let savedSiteRecord: any = null;
     try {
-      await apiFetch('/api/db/sites', {
+      savedSiteRecord = await apiFetch('/api/db/sites', {
         method: 'POST',
         body: JSON.stringify({
           table: isLantana ? 'lantana_sites' : 'sites',
@@ -1810,27 +1915,33 @@ export default function PamAdminPage() {
       return;
     }
 
-    // Update only the selected dataset's local state.
+    // Update only the selected dataset's local state using real DB row IDs.
     if (isLantana) {
       setlantanaSitesList(prev => {
         const filtered = prev.filter(s => s.id !== newSite.id);
         return [...filtered, newSite];
       });
     } else {
+      const mappedSaved = savedSiteRecord?.id
+        ? mapDbSiteToItem(savedSiteRecord)
+        : {
+            id: `${targetProjId}_${siteName}_${normalizedRecorderId}`,
+            uniqueSiteId: `${targetProjId}_${siteName}_${normalizedRecorderId}`,
+            projectId: targetProjId,
+            name: siteName,
+            elevation: newSiteElev || '',
+            status: 'Active',
+            latitude: siteLatitude ?? 0,
+            longitude: siteLongitude ?? 0,
+            recorderId: normalizedRecorderId,
+            source: 'common' as const
+          };
       setSitesList(prev => {
-        const scopedSiteId = `${targetProjId}_${siteName}_${normalizedRecorderId}`;
-        const filtered = prev.filter(s => s.id !== scopedSiteId);
-        return [...filtered, {
-          id: scopedSiteId,
-          projectId: targetProjId,
-          name: siteName,
-          elevation: newSiteElev || '',
-          status: 'Active',
-          latitude: siteLatitude ?? 0,
-          longitude: siteLongitude ?? 0,
-          recorderId: normalizedRecorderId,
-          source: 'common'
-        }];
+        const filtered = prev.filter(s =>
+          s.id !== mappedSaved.id &&
+          !(s.uniqueSiteId && mappedSaved.uniqueSiteId && s.uniqueSiteId === mappedSaved.uniqueSiteId)
+        );
+        return [...filtered, mappedSaved];
       });
     }
 
@@ -1843,7 +1954,7 @@ export default function PamAdminPage() {
           body: JSON.stringify({
             targetId: newSite.id,
             siteId: newSite.id,
-            projectId: newSiteProjId,
+            projectId: targetProjId,
             targetType: 'site',
             name: siteName,
             habitat: detectedHabitat,
@@ -2862,6 +2973,8 @@ export default function PamAdminPage() {
                       : projectsList.filter(p => p.type === 'PAM');
                     const validProjects = projects.filter(p => permittedProjectIds.has(p.id));
                     setSelectedUploadProjId(validProjects[0]?.id || '');
+                    setSelectedUploadSiteId('');
+                    setSelectedUploadRecorderId('');
                   }}
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-slate-900 font-bold focus:outline-none focus:border-indigo-500"
                 >
@@ -2874,12 +2987,21 @@ export default function PamAdminPage() {
                 <label className="font-extrabold text-slate-700 block mb-1.5">2. Target Project</label>
                 <select
                   value={selectedUploadProjId}
-                  onChange={(e) => setSelectedUploadProjId(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-slate-900 font-bold focus:outline-none focus:border-indigo-500"
+                  onChange={(e) => {
+                    setSelectedUploadProjId(e.target.value);
+                    setSelectedUploadSiteId('');
+                    setSelectedUploadRecorderId('');
+                  }}
+                  disabled={getUploadProjects().length === 0}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-slate-900 font-bold focus:outline-none focus:border-indigo-500 disabled:opacity-60"
                 >
-                  {getUploadProjects().map(p => (
-                    <option key={p.id} value={p.id}>{p.title}</option>
-                  ))}
+                  {getUploadProjects().length === 0 ? (
+                    <option value="">No assigned projects</option>
+                  ) : (
+                    getUploadProjects().map(p => (
+                      <option key={p.id} value={p.id}>{p.title}</option>
+                    ))
+                  )}
                 </select>
               </div>
 
@@ -2887,14 +3009,22 @@ export default function PamAdminPage() {
                 <label className="font-extrabold text-slate-700 block mb-1.5">3. Target Site Node</label>
                 <select
                   value={selectedUploadSiteId}
-                  onChange={(e) => setSelectedUploadSiteId(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-slate-900 font-bold focus:outline-none focus:border-indigo-500"
+                  onChange={(e) => {
+                    setSelectedUploadSiteId(e.target.value);
+                    setSelectedUploadRecorderId('');
+                  }}
+                  disabled={!selectedUploadProjId || getUploadSites().length === 0}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-slate-900 font-bold focus:outline-none focus:border-indigo-500 disabled:opacity-60"
                 >
-                  {getUploadSites().map(s => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} {s.recorderCount && s.recorderCount > 1 ? `(${s.recorderCount} Recorders)` : ''}
-                    </option>
-                  ))}
+                  {getUploadSites().length === 0 ? (
+                    <option value="">No registered sites in this project</option>
+                  ) : (
+                    getUploadSites().map(s => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} {s.recorderCount && s.recorderCount > 1 ? `(${s.recorderCount} Recorders)` : ''}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
 
@@ -3003,7 +3133,8 @@ export default function PamAdminPage() {
       {/* TAB 2: Projects & Site Coordinates */}
       {activeTab === 'projects' && (
         <div className="space-y-6">
-          {/* Create Project Card */}
+          {/* Create Project Card (Admin Only) */}
+          {currentRole === 'Admin' && (
           <div className="p-6 rounded-[24px] bg-white border border-slate-200 shadow-sm space-y-4 text-xs">
             <h3 className="text-sm font-black text-slate-900 flex items-center gap-2 border-b border-slate-100 pb-3">
               <FolderPlus className="w-4 h-4 text-emerald-600" /> Create New Research Project
@@ -3164,17 +3295,18 @@ export default function PamAdminPage() {
               </div>
             </form>
           </div>
+          )}
 
           {/* Active PAM Projects Directory */}
           <div className="p-6 rounded-[24px] bg-white border border-slate-200 shadow-sm space-y-4 text-xs">
             <h3 className="text-sm font-black text-slate-900 flex items-center justify-between border-b border-slate-100 pb-3">
               <span className="flex items-center gap-2">
-                <FolderPlus className="w-4 h-4 text-indigo-600" /> Active PAM Research Projects Directory ({projectsList.length})
+                <FolderPlus className="w-4 h-4 text-indigo-600" /> Active PAM Research Projects Directory ({projectsList.filter(p => permittedProjectIds.has(p.id)).length})
               </span>
             </h3>
 
             <div className="space-y-3">
-              {projectsList.map(p => {
+              {projectsList.filter(p => permittedProjectIds.has(p.id)).map(p => {
                 const projShapefiles = shapefilesList.filter(s => {
                   const proj = getShapefileProject(s);
                   return proj?.id.toLowerCase() === p.id.toLowerCase();

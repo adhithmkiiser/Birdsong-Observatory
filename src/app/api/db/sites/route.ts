@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
       name: siteData.name || siteData.site_name || siteId,
       elevation: parseElevation(siteData.elevation),
       status: siteData.status || 'Active',
-      habitat_type: siteData.habitat_type || siteData.habitat || (recorderId && recorderId.toUpperCase().startsWith('LC') ? 'LC' : recorderId && recorderId.toUpperCase().startsWith('CS') ? 'CS' : 'LI'),
+      habitat_type: siteData.habitat_type || siteData.habitat || (table === 'lantana_sites' ? (recorderId && recorderId.toUpperCase().startsWith('LC') ? 'LC' : recorderId && recorderId.toUpperCase().startsWith('CS') ? 'CS' : 'LI') : 'common'),
       recorder_id: recorderId,
       latitude: siteData.latitude !== undefined && siteData.latitude !== null ? Number(siteData.latitude) : (siteData.lat !== undefined && siteData.lat !== null ? Number(siteData.lat) : null),
       longitude: siteData.longitude !== undefined && siteData.longitude !== null ? Number(siteData.longitude) : (siteData.long !== undefined && siteData.long !== null ? Number(siteData.long) : (siteData.lng !== undefined && siteData.lng !== null ? Number(siteData.lng) : null)),

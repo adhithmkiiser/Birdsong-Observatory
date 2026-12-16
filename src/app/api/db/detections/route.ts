@@ -34,11 +34,13 @@ export async function POST(req: NextRequest) {
       sample.project_name ||
       (table === 'resto_detections' || table === 'lantana_detections' ? 'tst_lantana' : table === 'pam_detections' ? 'nilgiri' : table === 'live_detections' ? 'Test_custom' : '');
 
-    // Fallback if targetProj is a project title rather than ID
-    if (targetProj && targetProj.toLowerCase().includes('lantana')) {
-      targetProj = 'tst_lantana';
-    } else if (targetProj && (targetProj.toLowerCase().includes('nilgiri') || targetProj.toLowerCase().includes('climate'))) {
-      targetProj = 'nilgiri';
+    // Fallback if targetProj is a project title rather than ID (only when it wasn't explicitly passed as project_id)
+    if (!project_id && !projectId) {
+      if (targetProj && targetProj.toLowerCase().includes('lantana')) {
+        targetProj = 'tst_lantana';
+      } else if (targetProj && (targetProj.toLowerCase().includes('nilgiri') || targetProj.toLowerCase().includes('climate'))) {
+        targetProj = 'nilgiri';
+      }
     }
 
     if (!targetProj) {
@@ -224,8 +226,11 @@ export async function DELETE(req: NextRequest) {
       body?.deleteAllForSite?.projectId ||
       (tableParam === 'resto_detections' || tableParam === 'lantana_detections' ? 'tst_lantana' : tableParam === 'pam_detections' ? 'nilgiri' : tableParam === 'live_detections' ? 'Test_custom' : null);
 
-    if (targetProject && targetProject.toLowerCase().includes('lantana')) targetProject = 'tst_lantana';
-    if (targetProject && targetProject.toLowerCase().includes('nilgiri')) targetProject = 'nilgiri';
+    const explicitProjId = body?.projectId || body?.project_id || body?.deleteByProject?.projectId || body?.deleteAllForProject?.projectId || body?.deleteAllForSite?.projectId;
+    if (!explicitProjId) {
+      if (targetProject && targetProject.toLowerCase().includes('lantana')) targetProject = 'tst_lantana';
+      if (targetProject && targetProject.toLowerCase().includes('nilgiri')) targetProject = 'nilgiri';
+    }
 
     // If no project specified but ids provided, try to find the project from public.projects
     if (!targetProject) {
