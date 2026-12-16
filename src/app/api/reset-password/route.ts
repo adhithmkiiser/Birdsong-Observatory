@@ -38,13 +38,24 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Ensure Resend email service is configured before replacing the user's password
+    const apiKey = (process.env.RESEND_API_KEY || '').trim().replace(/^['"]|['"]$/g, '');
+    const fromEmail = (process.env.FROM_EMAIL || 'BirdSong Observatory <noreply@contact.birdsongobservatory.in>').trim();
+
+    if (!apiKey) {
+      return NextResponse.json(
+        { error: 'Email delivery (RESEND_API_KEY) is not configured on the server. Please contact an administrator.' },
+        { status: 503 }
+      );
+    }
+
     // Generate a cryptographically secure 6-digit OTP
     const generatedOTP = crypto.randomInt(100000, 1000000).toString();
 
     // 1. Locate the user in the database
     const { data: users, error: findError } = await supabaseAdmin
       .from('users')
-      .select('id, email, full_name')
+      .select('id, email, full_name, password_hash, is_one_time_password, must_change_password')
       .ilike('email', cleanEmail.replace(/_/g, '\\_'));
 
     if (findError || !users || users.length === 0 || String(users[0].email || '').toLowerCase().trim() !== cleanEmail) {
@@ -54,12 +65,15 @@ export async function POST(req: NextRequest) {
 
     const targetUser = users[0];
     const userName = name || targetUser.full_name || 'User';
+    const prevHash = targetUser.password_hash;
+    const prevIsOtp = targetUser.is_one_time_password;
+    const prevMustChange = targetUser.must_change_password;
 
-    // Store OTP in password_hash with OTP flags
+    // Store hashed OTP with OTP flags
     const { error: updateError } = await supabaseAdmin
       .from('users')
       .update({
-        password_hash: generatedOTP,
+        password_hash: hashPassword(generatedOTP),
         is_one_time_password: true,
         must_change_password: true
       })
@@ -70,15 +84,6 @@ export async function POST(req: NextRequest) {
     }
 
     // 2. Send the OTP email using Resend
-    const apiKey = (process.env.RESEND_API_KEY || '').trim().replace(/^['"]|['"]$/g, '');
-    const fromEmail = (process.env.FROM_EMAIL || 'BirdSong Observatory <noreply@contact.birdsongobservatory.in>').trim();
-
-    if (!apiKey) {
-      return NextResponse.json(
-        { success: true, dispatched: false, message: 'Updated DB, but Resend API key not configured' }
-      );
-    }
-
     const subject = 'BirdSong Observatory - Password Reset One-Time Code';
     const textBody = `Dear ${userName},
 
@@ -109,7 +114,26 @@ BirdSong Observatory System`;
 
     if (!res.ok) {
       const errorText = await res.text();
-      throw new Error(errorText);
+      let detail = errorText;
+      try {
+        const parsed = JSON.parse(errorText);
+        detail = parsed?.message || parsed?.error || errorText;
+      } catch {}
+
+      // Restore previous credentials so the user isn't locked out if email failed
+      await supabaseAdmin
+        .from('users')
+        .update({
+          password_hash: prevHash,
+          is_one_time_password: prevIsOtp,
+          must_change_password: prevMustChange
+        })
+        .eq('id', targetUser.id);
+
+      return NextResponse.json(
+        { error: `Failed to send OTP email: ${detail}` },
+        { status: 502 }
+      );
     }
 
     return NextResponse.json({
@@ -120,7 +144,7 @@ BirdSong Observatory System`;
 
   } catch (error: any) {
     console.error('Reset password error:', error);
-    return NextResponse.json({ error: 'Failed to process password reset request' }, { status: 500 });
+    return NextResponse.json({ error: error?.message || 'Failed to process password reset request' }, { status: 500 });
   }
 }
 

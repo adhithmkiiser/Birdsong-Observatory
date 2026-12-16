@@ -52,13 +52,13 @@ export default function SignInPage() {
       setLoading(false);
       setSuccessMsg(
         result.dispatched
-          ? `One-Time Password dispatched to ${email.trim()}. Check your inbox.`
-          : 'Password reset request registered. Check your inbox or contact lab administrator.'
+          ? `One-Time Password dispatched to ${email.trim()}. Check your inbox and sign in with the OTP.`
+          : (result.message || 'If that email is registered, a One-Time Password has been sent.')
       );
       setMode('login');
-    } catch (err) {
+    } catch (err: any) {
       setLoading(false);
-      setErrorMsg('Failed to generate OTP. Please try again or contact support.');
+      setErrorMsg(err?.message || 'Failed to generate OTP. Please try again or contact support.');
     }
   };
 
@@ -72,8 +72,8 @@ export default function SignInPage() {
       setMode('login');
       return;
     }
-    if (newPassword.length < 6) {
-      setErrorMsg('Password must be at least 6 characters.');
+    if (newPassword.length < 8) {
+      setErrorMsg('Password must be at least 8 characters.');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -197,7 +197,7 @@ export default function SignInPage() {
             <div className="space-y-1">
               <div className="flex justify-between items-center">
                 <label className="text-xs font-mono font-medium text-[#5a635d] uppercase tracking-wider">
-                  Password
+                  Password / OTP
                 </label>
                 <button
                   type="button"
@@ -212,7 +212,7 @@ export default function SignInPage() {
                 <input
                   type="password"
                   required
-                  placeholder="Enter your password"
+                  placeholder="Enter your password or temporary OTP"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full bg-[#f5f6f4] border border-[#dde1dc] rounded-lg pl-10 pr-3.5 py-2.5 text-xs text-[#1a1f1c] placeholder-[#5a635d] focus:outline-none focus:border-[#1f4d3a] focus:bg-white transition-colors"
@@ -245,7 +245,7 @@ export default function SignInPage() {
               <input
                 type="password"
                 required
-                placeholder="At least 6 characters"
+                placeholder="At least 8 characters"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 className="w-full bg-[#f5f6f4] border border-[#dde1dc] rounded-lg px-3.5 py-2.5 text-xs text-[#1a1f1c] focus:outline-none focus:border-[#1f4d3a] focus:bg-white transition-colors"

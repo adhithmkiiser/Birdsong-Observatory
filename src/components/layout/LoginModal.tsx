@@ -3,7 +3,6 @@
 import React, { useState } from 'react';
 import { X, Lock, Mail, ShieldCheck, Key, LogIn, CheckCircle2, AlertCircle, Sparkles } from 'lucide-react';
 import { useRole } from '@/components/layout/RoleContext';
-import { sendOneTimePasswordEmail } from '@/lib/emailService';
 
 interface LoginModalProps {
   isOpen: boolean;
@@ -11,19 +10,18 @@ interface LoginModalProps {
 }
 
 export function LoginModal({ isOpen, onClose }: LoginModalProps) {
-  const { loginUser, usersList, updateUserCredentials } = useRole();
+  const { loginUser } = useRole();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [loading, setLoading] = useState(false);
 
-  if (!isOpen) return null;
-
   const [mode, setMode] = useState<'login' | 'otp_reset' | 'change_temp'>('login');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [otpCode, setOtpCode] = useState('');
+
+  if (!isOpen) return null;
 
   const handleGenerateOTP = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -48,13 +46,13 @@ export function LoginModal({ isOpen, onClose }: LoginModalProps) {
       setLoading(false);
       setSuccessMsg(
         result.dispatched
-          ? `One-Time Password sent to ${email.trim()}. Please check your inbox.`
-          : 'Password reset request received. Please check your inbox or contact an administrator.'
+          ? `One-Time Password sent to ${email.trim()}. Check your inbox and sign in with the OTP.`
+          : (result.message || 'If that email is registered, a One-Time Password has been sent.')
       );
       setMode('login');
-    } catch (err) {
+    } catch (err: any) {
       setLoading(false);
-      setErrorMsg('Failed to generate OTP. Please try again.');
+      setErrorMsg(err?.message || 'Failed to generate OTP. Please try again.');
     }
   };
 
@@ -68,8 +66,8 @@ export function LoginModal({ isOpen, onClose }: LoginModalProps) {
       setMode('login');
       return;
     }
-    if (newPassword.length < 6) {
-      setErrorMsg('Password must be at least 6 characters.');
+    if (newPassword.length < 8) {
+      setErrorMsg('Password must be at least 8 characters.');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -241,7 +239,7 @@ export function LoginModal({ isOpen, onClose }: LoginModalProps) {
                 <input
                   type="password"
                   required
-                  placeholder="At least 6 characters"
+                  placeholder="At least 8 characters"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:outline-none focus:border-indigo-500 font-semibold"
