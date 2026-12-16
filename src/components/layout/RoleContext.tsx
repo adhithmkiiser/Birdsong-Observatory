@@ -15,7 +15,7 @@ interface RoleContextType {
   logoutUser: () => void;
   updateUserCredentials: (userId: string, updates: Partial<User>) => Promise<void>;
   deleteUser: (userId: string) => Promise<void>;
-  addUser: (user: User) => Promise<void>;
+  addUser: (user: User) => Promise<boolean>;
   visibilitySettings: PublicVisibilitySettings;
   updateVisibilitySetting: (key: keyof PublicVisibilitySettings, val: boolean) => void;
   updateMenuVisibility: (dashboardType: 'commonPam' | 'lantanaPam' | 'liveRecorder', tabId: string, visible: boolean, scopeKey?: string) => void;
@@ -123,7 +123,7 @@ const RoleContext = createContext<RoleContextType>({
   logoutUser: () => {},
   updateUserCredentials: async () => {},
   deleteUser: async () => {},
-  addUser: async () => {},
+  addUser: async () => false,
   visibilitySettings: defaultVisibilitySettings,
   updateVisibilitySetting: () => {},
   updateMenuVisibility: () => {},
@@ -285,7 +285,7 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const addUser = async (newUser: User) => {
+  const addUser = async (newUser: User): Promise<boolean> => {
     const dbUser = mapUserToDbUser(newUser);
     try {
       await apiFetch('/api/db/users', {
@@ -293,9 +293,11 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
         body: JSON.stringify(dbUser)
       }, currentUser);
       setUsersList(prev => [...prev, newUser]);
+      return true;
     } catch (e: any) {
       console.error('API error adding user:', e);
       alert('Error adding user to database: ' + e.message);
+      return false;
     }
   };
 

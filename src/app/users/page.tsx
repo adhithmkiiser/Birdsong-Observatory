@@ -210,21 +210,24 @@ export default function UserManagementPage() {
       createdAt: new Date().toISOString().split('T')[0]
     };
 
-    await addUser(newUser);
+    const created = await addUser(newUser);
+    if (!created) return;
 
-    try {
-      await sendOneTimePasswordEmail({
-        email: formEmail,
-        name: formName,
-        otpCode: otpToUse,
-        isNewUser: true
-      });
-    } catch (err) {
-      console.error('Error sending OTP email:', err);
-    }
+    const emailResult = await sendOneTimePasswordEmail({
+      email: formEmail.trim(),
+      name: formName.trim(),
+      otpCode: otpToUse,
+      isNewUser: true,
+      currentUser
+    });
 
     setIsCreateOpen(false);
-    showNotification(`New user account created for ${formName}! One-Time Password: ${otpToUse}`);
+    if (emailResult.dispatched) {
+      showNotification(`New user account created for ${formName}! Welcome OTP email sent to ${formEmail.trim()}. (OTP: ${otpToUse})`);
+    } else {
+      alert(`User "${formName}" was created (OTP: ${otpToUse}), but the email could not be sent: ${emailResult.message}`);
+      showNotification(`User created for ${formName} (OTP: ${otpToUse}) — email not dispatched: ${emailResult.message}`);
+    }
   };
 
   const handleDeleteUserConfirm = (userId: string) => {

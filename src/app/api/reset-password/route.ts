@@ -70,8 +70,8 @@ export async function POST(req: NextRequest) {
     }
 
     // 2. Send the OTP email using Resend
-    const apiKey = process.env.RESEND_API_KEY;
-    const fromEmail = process.env.FROM_EMAIL || 'BirdSong Observatory <noreply@contact.birdsongobservatory.in>';
+    const apiKey = (process.env.RESEND_API_KEY || '').trim().replace(/^['"]|['"]$/g, '');
+    const fromEmail = (process.env.FROM_EMAIL || 'BirdSong Observatory <noreply@contact.birdsongobservatory.in>').trim();
 
     if (!apiKey) {
       return NextResponse.json(

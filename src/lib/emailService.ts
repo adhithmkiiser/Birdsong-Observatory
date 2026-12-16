@@ -4,34 +4,44 @@
  */
 
 import { apiFetch } from '@/lib/apiClient';
+import { User } from '@/types/database';
 
 interface SendOTPEmailParams {
   email: string;
   name: string;
   otpCode: string;
   isNewUser?: boolean;
+  currentUser?: (User & { sessionToken?: string }) | null;
 }
 
 export async function sendOneTimePasswordEmail({
   email,
   name,
   otpCode,
-  isNewUser = false
-}: SendOTPEmailParams) {
+  isNewUser = false,
+  currentUser
+}: SendOTPEmailParams): Promise<{ success: boolean; dispatched: boolean; message: string }> {
   try {
-    const res = await apiFetch('/api/send-otp', {
-      method: 'POST',
-      body: JSON.stringify({ email, name, otpCode, isNewUser })
-    });
+    const data = await apiFetch(
+      '/api/send-otp',
+      {
+        method: 'POST',
+        body: JSON.stringify({ email, name, otpCode, isNewUser })
+      },
+      currentUser
+    );
 
-    if (!res.ok) {
-      const error = await res.json().catch(() => ({ message: 'Email request failed' }));
-      return { success: false, dispatched: false, message: error.message };
-    }
-
-    return await res.json();
-  } catch (err) {
+    return {
+      success: Boolean(data?.success ?? true),
+      dispatched: Boolean(data?.dispatched ?? true),
+      message: data?.message || 'OTP email dispatched successfully'
+    };
+  } catch (err: any) {
     console.error('Email request error:', err);
-    return { success: false, dispatched: false, message: 'Email service unavailable' };
+    return {
+      success: false,
+      dispatched: false,
+      message: err?.message || 'Email service unavailable'
+    };
   }
 }

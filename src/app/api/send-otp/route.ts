@@ -21,12 +21,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const apiKey = process.env.RESEND_API_KEY;
-    const fromEmail = process.env.FROM_EMAIL || 'BirdSong Observatory <noreply@contact.birdsongobservatory.in>';
+    const apiKey = (process.env.RESEND_API_KEY || '').trim().replace(/^['"]|['"]$/g, '');
+    const fromEmail = (process.env.FROM_EMAIL || 'BirdSong Observatory <noreply@contact.birdsongobservatory.in>').trim();
 
     if (!apiKey) {
       return NextResponse.json(
-        { success: false, dispatched: false, message: 'Resend API key not configured' },
+        { success: false, dispatched: false, error: 'RESEND_API_KEY is not configured on the server.', message: 'RESEND_API_KEY is not configured on the server.' },
         { status: 503 }
       );
     }
@@ -70,7 +70,12 @@ BirdSong Observatory System`.trim();
 
     if (!res.ok) {
       const errorText = await res.text();
-      throw new Error(errorText);
+      let detail = errorText;
+      try {
+        const parsed = JSON.parse(errorText);
+        detail = parsed?.message || parsed?.error || errorText;
+      } catch {}
+      throw new Error(detail);
     }
 
     return NextResponse.json({
@@ -80,8 +85,9 @@ BirdSong Observatory System`.trim();
     });
   } catch (error: any) {
     console.error('Send OTP error:', error);
+    const errMsg = error?.message || 'Failed to send OTP email';
     return NextResponse.json(
-      { success: false, dispatched: false, message: 'Failed to send OTP email' },
+      { success: false, dispatched: false, error: errMsg, message: errMsg },
       { status: 500 }
     );
   }
