@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authGuard, canUserManageProject } from '@/lib/authGuard';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import { normalizeProjectId } from '@/lib/projectId';
 
 // GET: List projects
 export async function GET(req: NextRequest) {
@@ -23,8 +24,13 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const id = String(body.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
-    if (!id) return NextResponse.json({ error: 'Valid project ID is required' }, { status: 400 });
+    const id = normalizeProjectId(String(body.id || ''));
+    if (!id) {
+      return NextResponse.json(
+        { error: 'Valid project ID is required (letters, numbers, and underscores only).' },
+        { status: 400 }
+      );
+    }
 
     const isPublic = body.public_visible !== undefined ? Boolean(body.public_visible) : (body.publicVisible !== undefined ? Boolean(body.publicVisible) : true);
     const projectType = body.project_type || body.projectType || 'PAM'; // 'PAM' | 'Lantana' | 'Live'
@@ -56,7 +62,15 @@ export async function POST(req: NextRequest) {
       .select()
       .single();
 
-    if (error) throw error;
+    if (error) {
+      if (error.code === '23505') {
+        return NextResponse.json(
+          { error: `A project with ID "${id}" already exists. Please use a unique Project ID.` },
+          { status: 409 }
+        );
+      }
+      throw error;
+    }
 
     return NextResponse.json(data);
   } catch (error: any) {

@@ -110,7 +110,7 @@ export default function ProjectsPage() {
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
     const newProj = {
-      id: `prj-${Math.random().toString(36).substr(2, 9)}`,
+      id: `prj_${Math.random().toString(36).slice(2, 11)}`,
       name,
       description,
       organization,

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { authGuard, escapePostgrestValue, canUserManageProject } from '@/lib/authGuard';
+import { normalizeProjectId } from '@/lib/projectId';
 
 export const dynamic = 'force-dynamic';
 
@@ -76,7 +77,7 @@ export async function GET(req: NextRequest) {
       if (pName && !existingProjKeys.has(pName.toLowerCase())) {
         existingProjKeys.add(pName.toLowerCase());
         const newProj = {
-          id: pName.toLowerCase().replace(/[^a-z0-9_-]/g, '_'),
+          id: normalizeProjectId(pName) || `live_${Date.now()}`,
           name: pName,
           description: `Autonomous Live Edge Bioacoustic Array (${rec.site_name || 'Field Observatory'})`,
           organization: 'IISER Tirupati Bird Lab',

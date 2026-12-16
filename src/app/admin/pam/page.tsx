@@ -37,6 +37,7 @@ import { AdminNavTabs } from '@/components/admin/AdminNavTabs';
 import { ShapefileUploadField } from '@/components/admin/ShapefileUploadField';
 import { ParsedShapefileResult } from '@/lib/shapefileParser';
 import { getProjectTypeStyle, formatProjectTypeLabel } from '@/lib/projectCategory';
+import { normalizeProjectId } from '@/lib/projectId';
 
 interface ProjectItem {
   id: string;
@@ -1539,7 +1540,11 @@ export default function PamAdminPage() {
     }
     if (!newProjId || !newProjTitle) return;
 
-    const projectId = newProjId.trim().toLowerCase().replace(/\s+/g, '-');
+    const projectId = normalizeProjectId(newProjId);
+    if (!projectId) {
+      alert('Please enter a valid Project ID using letters or numbers.');
+      return;
+    }
     const effectiveCategory = (newProjDomain === 'custom' ? customProjDomain.trim() : newProjDomain) || 'long-term observatory';
     const newProj = {
       id: projectId,
@@ -1557,8 +1562,9 @@ export default function PamAdminPage() {
       image_url: newProjImage || null
     };
 
+    let createdProj: any = null;
     try {
-      await apiFetch('/api/db/projects', {
+      createdProj = await apiFetch('/api/db/projects', {
         method: 'POST',
         body: JSON.stringify(newProj)
       }, currentUser);
@@ -1567,15 +1573,16 @@ export default function PamAdminPage() {
       return;
     }
 
-    setProjectsList(prev => [...prev, mapDbProjectToItem(newProj)]);
+    const finalProjectId = createdProj?.id || projectId;
+    setProjectsList(prev => [...prev, mapDbProjectToItem({ ...newProj, ...(createdProj || {}), id: finalProjectId })]);
 
     if (newProjShapefile) {
       try {
         await apiFetch('/api/db/shapefiles', {
           method: 'POST',
           body: JSON.stringify({
-            targetId: projectId,
-            projectId: projectId,
+            targetId: finalProjectId,
+            projectId: finalProjectId,
             targetType: 'project',
             name: newProjTitle,
             habitat: newProjCategory,
@@ -2953,11 +2960,16 @@ export default function PamAdminPage() {
                   <input
                     type="text"
                     required
-                    placeholder="e.g. prj-canopy-04"
+                    placeholder="e.g. pulicat_wetland"
                     value={newProjId}
                     onChange={(e) => setNewProjId(e.target.value)}
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-slate-900 font-bold focus:outline-none focus:border-emerald-500"
                   />
+                  <p className="text-[10px] text-slate-500 mt-1 font-mono">
+                    {newProjId.trim()
+                      ? `Saved ID: ${normalizeProjectId(newProjId) || 'invalid'}`
+                      : 'Lowercase letters, numbers, and underscores only (no hyphens)'}
+                  </p>
                 </div>
 
                 <div>
