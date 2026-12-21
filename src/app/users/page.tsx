@@ -49,65 +49,93 @@ export default function UserManagementPage() {
     async function loadOptions() {
       try {
         const [projRes, sitesRes, liveSitesRes, lantanaSitesRes] = await Promise.all([
-          supabase.from('projects').select('id, name, project_type'),
-          supabase.from('sites').select('id, name, project_id'),
+          supabase.from('projects').select('id, name, project_type').order('created_at', { ascending: false }),
+          supabase.from('sites').select('id, name, project_id, unique_site_id'),
           supabase.from('live_sites').select('id, name, project_id'),
           supabase.from('lantana_sites').select('id, site_name, project_id')
         ]);
 
         const p = projRes.data || [];
-        // Create a Set of valid project IDs to filter out orphaned sites
-        const validProjectIds = new Set(p.map((proj: any) => proj.id));
+        const projectMap = new Map<string, any>(p.map((proj: any) => [proj.id, proj]));
 
-        const common = (sitesRes.data || [])
-          .filter((s: any) => validProjectIds.has(s.project_id))
-          .map((s: any) => ({
-            id: s.id,
-            name: s.name,
-            project_id: s.project_id,
-            source: 'PAM',
-            stationCount: 1,
-            stationIds: [s.id]
-          }));
+        type GroupedSiteOption = {
+          id: string;
+          name: string;
+          project_id: string;
+          project_name: string;
+          source: 'PAM' | 'Lantana' | 'Live';
+          stationCount: number;
+          rowIds: string[];
+        };
 
-        const live = (liveSitesRes.data || [])
-          .filter((s: any) => validProjectIds.has(s.project_id))
-          .map((s: any) => ({
-            id: s.id,
-            name: s.name,
-            project_id: s.project_id,
-            source: 'Live',
-            stationCount: 1,
-            stationIds: [s.id]
-          }));
+        const addGroupedSite = (
+          map: Map<string, GroupedSiteOption>,
+          projId: string,
+          siteName: string,
+          source: 'PAM' | 'Lantana' | 'Live',
+          idsToAdd: string[]
+        ) => {
+          const cleanName = String(siteName || '').trim();
+          if (!cleanName) return;
+          const key = `${projId}___${cleanName.toLowerCase()}`;
+          const proj = projectMap.get(projId);
+          const projName = proj?.name || projId;
+          const existing = map.get(key);
+          if (!existing) {
+            map.set(key, {
+              id: `${projId}___${cleanName}`,
+              name: cleanName,
+              project_id: projId,
+              project_name: projName,
+              source,
+              stationCount: 1,
+              rowIds: Array.from(new Set(idsToAdd.filter(Boolean)))
+            });
+          } else {
+            existing.stationCount += 1;
+            existing.rowIds = Array.from(new Set([...existing.rowIds, ...idsToAdd.filter(Boolean)]));
+          }
+        };
 
-        // Group lantana sites by project_id and site_name to represent distinct survey sites (ATR_01, STR_01, STR_02)
-        // rather than repeating each recorder plot multiple times
-        const lantanaMap = new Map<string, { id: string; name: string; project_id: string; source: string; stationCount: number; stationIds: string[] }>();
-        (lantanaSitesRes.data || [])
-          .filter((s: any) => validProjectIds.has(s.project_id))
-          .forEach((s: any) => {
-            const key = `${s.project_id}___${s.site_name}`;
-            if (!lantanaMap.has(key)) {
-              lantanaMap.set(key, {
-                id: s.site_name,
-                name: s.site_name,
-                project_id: s.project_id,
-                source: 'Lantana',
-                stationCount: 1,
-                stationIds: [s.id]
-              });
-            } else {
-              const existing = lantanaMap.get(key)!;
-              existing.stationCount += 1;
-              existing.stationIds.push(s.id);
-            }
-          });
+        // 1. Common PAM sites: only projects whose project_type is PAM (prevents Lantana/Live mirror rows from duplicating here)
+        const commonMap = new Map<string, GroupedSiteOption>();
+        (sitesRes.data || []).forEach((s: any) => {
+          const proj = projectMap.get(s.project_id);
+          if (!proj) return;
+          const pType = proj.project_type || 'PAM';
+          if (pType !== 'PAM') return;
+          addGroupedSite(commonMap, s.project_id, s.name, 'PAM', [
+            String(s.id),
+            s.unique_site_id ? String(s.unique_site_id) : ''
+          ]);
+        });
 
-        const lantana = Array.from(lantanaMap.values());
+        // 2. Live sites: only Live projects, grouped cleanly by (project_id, site_name)
+        const liveMap = new Map<string, GroupedSiteOption>();
+        (liveSitesRes.data || []).forEach((s: any) => {
+          const proj = projectMap.get(s.project_id);
+          if (!proj || proj.project_type !== 'Live') return;
+          addGroupedSite(liveMap, s.project_id, s.name, 'Live', [String(s.id)]);
+        });
+
+        // 3. Lantana sites: grouped cleanly by (project_id, site_name)
+        const lantanaMap = new Map<string, GroupedSiteOption>();
+        (lantanaSitesRes.data || []).forEach((s: any) => {
+          const proj = projectMap.get(s.project_id);
+          if (!proj) return;
+          addGroupedSite(lantanaMap, s.project_id, s.site_name, 'Lantana', [String(s.id)]);
+        });
+
+        const combinedSites = [
+          ...Array.from(commonMap.values()),
+          ...Array.from(liveMap.values()),
+          ...Array.from(lantanaMap.values())
+        ].sort((a, b) =>
+          a.project_name.localeCompare(b.project_name) || a.name.localeCompare(b.name)
+        );
 
         setProjects(p);
-        setSites([...common, ...live, ...lantana]);
+        setSites(combinedSites);
 
         if (projRes.error) console.error('Projects load error:', projRes.error);
         if (sitesRes.error) console.error('Sites load error:', sitesRes.error);
@@ -131,25 +159,129 @@ export default function UserManagementPage() {
   }, [projects, formRole, formProjectType]);
 
   const filteredSites = useMemo(() => {
-    if (formRole === 'Site Manager' || formRole === 'Project Manager' || formRole === 'Admin') {
-      // If projects are selected, filter sites by those projects to make it easier, otherwise show all
-      if (formAssignedProjects.length > 0) {
-        return sites.filter(s => formAssignedProjects.includes(s.project_id));
-      }
-      return sites;
-    }
-    return [];
-  }, [sites, formRole, formAssignedProjects]);
+    if (formRole !== 'Site Manager') return [];
+    return sites.filter(s => {
+      if (formProjectType === 'Both') return true;
+      if (formProjectType === 'PAM') return s.source === 'PAM' || s.source === 'Lantana';
+      if (formProjectType === 'Live') return s.source === 'Live';
+      return true;
+    });
+  }, [sites, formRole, formProjectType]);
+
+  const isSiteChecked = (s: any) => {
+    const rowIds: string[] = Array.isArray(s.rowIds) ? s.rowIds : [];
+    if (rowIds.some(id => formAssignedSites.includes(id))) return true;
+    // Legacy saved users who only stored site_name without rowIds
+    const hasSiblingRowId = sites.some(
+      other => other.id !== s.id && other.name === s.name && (other.rowIds || []).some((id: string) => formAssignedSites.includes(id))
+    );
+    return !hasSiblingRowId && formAssignedSites.includes(s.name);
+  };
 
   const toggleSite = (s: any) => {
-    const allIdsForSite = [s.id, ...(s.stationIds || [])];
-    const isChecked = formAssignedSites.includes(s.id) || (s.stationIds && s.stationIds.some((stId: string) => formAssignedSites.includes(stId)));
-    
-    if (isChecked) {
-      setFormAssignedSites(prev => prev.filter(x => !allIdsForSite.includes(x)));
+    const rowIds: string[] = Array.isArray(s.rowIds) ? s.rowIds : [];
+    const checked = isSiteChecked(s);
+
+    if (checked) {
+      const toRemove = new Set([...rowIds, s.name]);
+      setFormAssignedSites(prev => prev.filter(x => !toRemove.has(x)));
     } else {
-      setFormAssignedSites(prev => Array.from(new Set([...prev, s.id, ...(s.stationIds || [])])));
+      setFormAssignedSites(prev => Array.from(new Set([...prev, ...rowIds, s.name])));
     }
+  };
+
+  const renderPermissionSelectors = () => {
+    if (formRole === 'Project Manager') {
+      return (
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <label className="font-extrabold text-slate-700 block">Assigned Projects</label>
+            <span className="text-[10px] font-medium text-slate-400">
+              Includes all current &amp; future sites in selected projects
+            </span>
+          </div>
+          <div className="w-full max-h-44 overflow-y-auto bg-slate-50 border border-slate-200 rounded-xl p-2 space-y-1.5">
+            {filteredProjects.length === 0 && <div className="text-xs text-slate-400 p-2 text-center">No projects found for this scope.</div>}
+            {filteredProjects.map(p => (
+              <label key={p.id} className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-white cursor-pointer text-xs font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  value={p.id}
+                  checked={formAssignedProjects.includes(p.id)}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setFormAssignedProjects(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+                  }}
+                  className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                <span className="truncate">{p.name}</span>
+                <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-600 ml-auto shrink-0">
+                  {p.project_type || 'PAM'}
+                </span>
+              </label>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    if (formRole === 'Site Manager') {
+      return (
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <label className="font-extrabold text-slate-700 block">Assigned Sites</label>
+            <span className="text-[10px] font-medium text-slate-400">
+              Deduplicated by site across projects
+            </span>
+          </div>
+          <div className="w-full max-h-52 overflow-y-auto bg-slate-50 border border-slate-200 rounded-xl p-2 space-y-1.5">
+            {filteredSites.length === 0 && (
+              <div className="text-xs text-slate-400 p-2 text-center">
+                No registered sites found for this scope.
+              </div>
+            )}
+            {filteredSites.map(s => {
+              const checked = isSiteChecked(s);
+              return (
+                <label
+                  key={s.id}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    toggleSite(s);
+                  }}
+                  className="flex items-center justify-between p-2 rounded-lg hover:bg-white cursor-pointer text-xs font-semibold text-slate-700 border border-transparent hover:border-slate-200 transition-all"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => {}}
+                      className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 pointer-events-none shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate font-bold text-slate-800">{s.name}</span>
+                        {s.stationCount > 1 && (
+                          <span className="text-[11px] font-normal text-slate-500 shrink-0">
+                            ({s.stationCount} {s.source === 'Lantana' ? 'plots / recorders' : 'recorders'})
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-slate-400 truncate">{s.project_name}</div>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-600 shrink-0 ml-2">
+                    {s.source}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    return null;
   };
 
   const showNotification = (msg: string) => {
@@ -172,14 +304,17 @@ export default function UserManagementPage() {
     e.preventDefault();
     if (!editingUser) return;
 
+    const scopedProjects = formRole === 'Project Manager' ? formAssignedProjects : [];
+    const scopedSites = formRole === 'Site Manager' ? formAssignedSites : [];
+
     updateUserCredentials(editingUser.id, {
       name: formName,
       email: formEmail,
       role: formRole,
       organization: formOrg,
       assignedProjectType: formProjectType,
-      assignedProjects: formAssignedProjects,
-      assignedSites: formAssignedSites
+      assignedProjects: scopedProjects,
+      assignedSites: scopedSites
     });
 
     setEditingUser(null);
@@ -194,6 +329,9 @@ export default function UserManagementPage() {
 
     const otpToUse = formOtpPassword || `TempPass_${Math.floor(1000 + Math.random() * 9000)}!`;
 
+    const scopedProjects = formRole === 'Project Manager' ? formAssignedProjects : [];
+    const scopedSites = formRole === 'Site Manager' ? formAssignedSites : [];
+
     const newUser: User = {
       id: crypto.randomUUID(),
       name: formName,
@@ -202,8 +340,8 @@ export default function UserManagementPage() {
       role: formRole,
       organization: formOrg,
       assignedProjectType: formProjectType,
-      assignedProjects: formAssignedProjects,
-      assignedSites: formAssignedSites,
+      assignedProjects: scopedProjects,
+      assignedSites: scopedSites,
       isOneTimePassword: true,
       mustChangePassword: true,
       status: 'active',
@@ -461,83 +599,7 @@ export default function UserManagementPage() {
                 </select>
               </div>
 
-              {formRole !== 'Public' && formRole !== 'Admin' && (
-              <div>
-                <label className="font-extrabold text-slate-700 block mb-1">Assigned Projects</label>
-                <div className="w-full max-h-40 overflow-y-auto bg-slate-50 border border-slate-200 rounded-xl p-2 space-y-1.5">
-                  {filteredProjects.length === 0 && <div className="text-xs text-slate-400 p-1">No projects found.</div>}
-                  {filteredProjects.map(p => (
-                    <label key={p.id} className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-white cursor-pointer text-xs font-semibold text-slate-700">
-                      <input
-                        type="checkbox"
-                        value={p.id}
-                        checked={formAssignedProjects.includes(p.id)}
-                        onChange={(e) => {
-                          const id = e.target.value;
-                          setFormAssignedProjects(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
-                        }}
-                        className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                      />
-                      <span className="truncate">{p.name}</span>
-                      <span className="text-[10px] text-slate-400 ml-auto shrink-0">{p.project_type}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-            )}
-
-              {(formRole === 'Site Manager' || formRole === 'Project Manager') && (
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="font-extrabold text-slate-700 block">Assigned Sites</label>
-                  {formAssignedProjects.length > 0 && (
-                    <span className="text-[11px] font-semibold text-slate-400">
-                      Filtered by selected project(s)
-                    </span>
-                  )}
-                </div>
-                <div className="w-full max-h-48 overflow-y-auto bg-slate-50 border border-slate-200 rounded-xl p-2 space-y-1.5">
-                  {filteredSites.length === 0 && (
-                    <div className="text-xs text-slate-400 p-2 text-center">
-                      {formAssignedProjects.length === 0
-                        ? 'Select an Assigned Project above to view and assign sites.'
-                        : 'No sites found for the selected project.'}
-                    </div>
-                  )}
-                  {filteredSites.map(s => {
-                    const isChecked = formAssignedSites.includes(s.id) || (s.stationIds && s.stationIds.some((stId: string) => formAssignedSites.includes(stId)));
-                    return (
-                      <label
-                        key={`${s.project_id}_${s.id}`}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          toggleSite(s);
-                        }}
-                        className="flex items-center justify-between p-2 rounded-lg hover:bg-white cursor-pointer text-xs font-semibold text-slate-700 border border-transparent hover:border-slate-200 transition-all"
-                      >
-                        <div className="flex items-center gap-2.5 truncate">
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            onChange={() => {}}
-                            className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 pointer-events-none"
-                          />
-                          <span className="truncate font-bold text-slate-800">{s.name}</span>
-                          {s.stationCount > 1 && (
-                            <span className="text-[11px] font-normal text-slate-500">
-                              ({s.stationCount} plots / recorders)
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-600 shrink-0 ml-2">
-                          {s.source}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+              {renderPermissionSelectors()}
 
               <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-3">
                 <button
@@ -653,83 +715,7 @@ export default function UserManagementPage() {
                 </select>
               </div>
 
-              {formRole !== 'Public' && formRole !== 'Admin' && (
-              <div>
-                <label className="font-extrabold text-slate-700 block mb-1">Assigned Projects</label>
-                <div className="w-full max-h-40 overflow-y-auto bg-slate-50 border border-slate-200 rounded-xl p-2 space-y-1.5">
-                  {filteredProjects.length === 0 && <div className="text-xs text-slate-400 p-1">No projects found.</div>}
-                  {filteredProjects.map(p => (
-                    <label key={p.id} className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-white cursor-pointer text-xs font-semibold text-slate-700">
-                      <input
-                        type="checkbox"
-                        value={p.id}
-                        checked={formAssignedProjects.includes(p.id)}
-                        onChange={(e) => {
-                          const id = e.target.value;
-                          setFormAssignedProjects(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
-                        }}
-                        className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                      />
-                      <span className="truncate">{p.name}</span>
-                      <span className="text-[10px] text-slate-400 ml-auto shrink-0">{p.project_type}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-            )}
-
-              {(formRole === 'Site Manager' || formRole === 'Project Manager') && (
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="font-extrabold text-slate-700 block">Assigned Sites</label>
-                  {formAssignedProjects.length > 0 && (
-                    <span className="text-[11px] font-semibold text-slate-400">
-                      Filtered by selected project(s)
-                    </span>
-                  )}
-                </div>
-                <div className="w-full max-h-48 overflow-y-auto bg-slate-50 border border-slate-200 rounded-xl p-2 space-y-1.5">
-                  {filteredSites.length === 0 && (
-                    <div className="text-xs text-slate-400 p-2 text-center">
-                      {formAssignedProjects.length === 0
-                        ? 'Select an Assigned Project above to view and assign sites.'
-                        : 'No sites found for the selected project.'}
-                    </div>
-                  )}
-                  {filteredSites.map(s => {
-                    const isChecked = formAssignedSites.includes(s.id) || (s.stationIds && s.stationIds.some((stId: string) => formAssignedSites.includes(stId)));
-                    return (
-                      <label
-                        key={`${s.project_id}_${s.id}`}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          toggleSite(s);
-                        }}
-                        className="flex items-center justify-between p-2 rounded-lg hover:bg-white cursor-pointer text-xs font-semibold text-slate-700 border border-transparent hover:border-slate-200 transition-all"
-                      >
-                        <div className="flex items-center gap-2.5 truncate">
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            onChange={() => {}}
-                            className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 pointer-events-none"
-                          />
-                          <span className="truncate font-bold text-slate-800">{s.name}</span>
-                          {s.stationCount > 1 && (
-                            <span className="text-[11px] font-normal text-slate-500">
-                              ({s.stationCount} plots / recorders)
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-600 shrink-0 ml-2">
-                          {s.source}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+              {renderPermissionSelectors()}
 
               <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-3">
                 <button
