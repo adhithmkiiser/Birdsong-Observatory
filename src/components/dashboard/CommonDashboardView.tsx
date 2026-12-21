@@ -469,8 +469,8 @@ export default function CommonDashboardView({
         setStation('ALL_SITES');
       }
     }
-    if (selectedRecorderId !== 'ALL_RECORDERS') {
-      const exists = visibleRecorders.some(r => r.toUpperCase() === selectedRecorderId.toUpperCase());
+    if (selectedRecorderId && selectedRecorderId !== 'ALL_RECORDERS') {
+      const exists = visibleRecorders.some(r => String(r || '').toUpperCase() === String(selectedRecorderId || '').toUpperCase());
       if (!exists) {
         setRecorder('ALL_RECORDERS');
       }
@@ -772,9 +772,9 @@ export default function CommonDashboardView({
       : visibleStations.filter(s => s.station_name.toLowerCase() === activeStationName.toLowerCase() || s.id === selectedStationId)
     ).filter(s => {
       if (s.latitude == null || s.longitude == null || Number(s.latitude) === 0 || Number(s.longitude) === 0) return false;
-      if (selectedRecorderId !== 'ALL_RECORDERS') {
+      if (selectedRecorderId && selectedRecorderId !== 'ALL_RECORDERS') {
         const rId = s.recorder_id || 'Rec_01';
-        return rId.toUpperCase() === selectedRecorderId.toUpperCase();
+        return String(rId).toUpperCase() === String(selectedRecorderId).toUpperCase();
       }
       return true;
     });

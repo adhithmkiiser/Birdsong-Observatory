@@ -72,7 +72,8 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
 
         const masterMap = new Map<string, any>();
         (spMaster || []).forEach((s: any) => {
-          masterMap.set(s.common_name.toLowerCase().trim(), s);
+          const key = String(s.common_name || '').toLowerCase().trim();
+          if (key) masterMap.set(key, s);
         });
 
         const localFallbackMap = new Map<string, any>();
@@ -153,7 +154,7 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
 
   // Active species metadata
   const currentSpeciesMeta = useMemo(() => {
-    return allSpeciesList.find(s => s.common_name.toLowerCase() === selectedSpeciesName.toLowerCase()) || null;
+    return allSpeciesList.find(s => String(s.common_name || '').toLowerCase() === selectedSpeciesName.toLowerCase()) || null;
   }, [allSpeciesList, selectedSpeciesName]);
 
   // Filtered dropdown suggestions
@@ -243,8 +244,8 @@ export default function CommonSpeciesExplorer({ p_project_names, p_site_name, p_
     };
   }, [analytics.hourly]);
 
-  const getIUCNStyle = (status: string = '') => {
-    const s = status.toUpperCase();
+  const getIUCNStyle = (status?: string | null) => {
+    const s = String(status || '').toUpperCase();
     if (s.includes('CR')) return 'bg-rose-700 text-white border-rose-800';
     if (s.includes('EN')) return 'bg-rose-600 text-white border-rose-700';
     if (s.includes('VU')) return 'bg-amber-600 text-white border-amber-700';

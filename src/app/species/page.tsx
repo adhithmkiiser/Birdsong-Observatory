@@ -127,8 +127,8 @@ export default function SpeciesPage() {
     setSpeciesList([spc]);
   };
 
-  const getIUCNBadgeStyle = (status: string) => {
-    const s = status.toUpperCase();
+  const getIUCNBadgeStyle = (status?: string | null) => {
+    const s = String(status || '').toUpperCase();
     if (s.includes('CRITICALLY') || s.includes('CR')) return 'bg-rose-600 text-white border-rose-700';
     if (s.includes('ENDANGERED') || s.includes('EN')) return 'bg-rose-500 text-white border-rose-600';
     if (s.includes('VULNERABLE') || s.includes('VU')) return 'bg-amber-500 text-white border-amber-600';
